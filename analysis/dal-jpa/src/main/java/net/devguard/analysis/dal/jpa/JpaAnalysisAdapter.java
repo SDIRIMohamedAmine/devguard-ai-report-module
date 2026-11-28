@@ -1,0 +1,49 @@
+package net.devguard.analysis.dal.jpa;
+
+import net.devguard.analysis.dal.api.AnalysisRepository;
+import net.devguard.analysis.dal.jpa.repo.JpaReportRepository;
+import net.devguard.analysis.dal.jpa.repo.JpaVulnerabilityAnalysisRepository;
+import net.devguard.analysis.infra.entity.ReportEntity;
+import net.devguard.analysis.infra.entity.VulnerabilityAnalysis;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+import java.util.Optional;
+
+@Component
+public class JpaAnalysisAdapter implements AnalysisRepository {
+
+    private final JpaReportRepository reportRepository;
+    private final JpaVulnerabilityAnalysisRepository analysisRepository;
+
+    public JpaAnalysisAdapter(JpaReportRepository reportRepository,
+                              JpaVulnerabilityAnalysisRepository analysisRepository) {
+        this.reportRepository = reportRepository;
+        this.analysisRepository = analysisRepository;
+    }
+
+    @Override
+    public ReportEntity saveReport(ReportEntity report) {
+        return reportRepository.save(report);
+    }
+
+    @Override
+    public Optional<ReportEntity> findReportByScanId(String scanId) {
+        return reportRepository.findById(scanId);
+    }
+
+    @Override
+    public void saveAnalysis(VulnerabilityAnalysis analysis) {
+        analysisRepository.save(analysis);
+    }
+
+    @Override
+    public List<VulnerabilityAnalysis> findAnalysesByScanId(String scanId) {
+        return analysisRepository.findByScanId(scanId);
+    }
+
+    @Override
+    public boolean existsByScanId(String scanId) {
+        return reportRepository.existsById(scanId);
+    }
+}

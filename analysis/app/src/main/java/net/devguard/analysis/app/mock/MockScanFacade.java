@@ -1,0 +1,62 @@
+package net.devguard.analysis.app.mock;
+
+import net.devguard.analysis.service.impl.ScanFacadePort;
+import org.springframework.context.annotation.Profile;
+import org.springframework.stereotype.Component;
+
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * Façade mock du module scan (profil mock) : simule la sortie de Clair
+ * sur une image nginx:1.24 avec 7 CVE réelles.
+ */
+@Component
+@Profile("mock")
+public class MockScanFacade implements ScanFacadePort {
+
+    @Override
+    public Optional<ScanSummary> getScanSummary(String scanId) {
+        return Optional.of(new ScanSummary(
+                scanId,
+                "nginx:1.24",
+                "Clair 4.7.4",
+                "2026-11-17T10:00:00Z",
+                "TERMINATED"
+        ));
+    }
+
+    @Override
+    public List<FindingDto> getFindings(String scanId) {
+        return List.of(
+                new FindingDto(
+                        "CVE-2023-44487", "nginx", "1.24.0", "1.25.3", "HIGH",
+                        "HTTP/2 Rapid Reset attack enables denial of service via stream reset flooding.",
+                        "layer:sha256:a1b2c3"),
+                new FindingDto(
+                        "CVE-2024-3094", "xz-utils", "5.6.1-1", "5.6.1+really5.4.5-1", "CRITICAL",
+                        "Malicious code in xz backdoored liblzma, allowing unauthorized access via sshd.",
+                        "layer:sha256:d4e5f6"),
+                new FindingDto(
+                        "CVE-2023-4911", "glibc", "2.38-0ubuntu7", "2.38-0ubuntu7.3", "HIGH",
+                        "Looney Tunables: buffer overflow in GLIBC_TUNABLES processing allows local privilege escalation.",
+                        "layer:sha256:d4e5f6"),
+                new FindingDto(
+                        "CVE-2024-6387", "openssh", "9.6p1", "9.8p1", "HIGH",
+                        "regreSSHion: signal handler race condition in OpenSSH server allows unauthenticated remote code execution.",
+                        "layer:sha256:g7h8i9"),
+                new FindingDto(
+                        "CVE-2023-38545", "curl", "7.88.1-10", "8.4.0-1", "HIGH",
+                        "SOCKS5 heap buffer overflow when curl is asked to pass a hostname to a proxy.",
+                        "layer:sha256:g7h8i9"),
+                new FindingDto(
+                        "CVE-2022-0778", "openssl", "3.0.2-3", "3.0.2-3ubuntu1", "HIGH",
+                        "Infinite loop in BN_mod_sqrt() when parsing an invalid DH parameter.",
+                        "layer:sha256:j0k1l2"),
+                new FindingDto(
+                        "CVE-2024-21626", "runc", "1.1.7-1", "1.1.12", "HIGH",
+                        "File descriptor leak allows container escape via leaked internal file descriptor.",
+                        "layer:sha256:j0k1l2")
+        );
+    }
+}
