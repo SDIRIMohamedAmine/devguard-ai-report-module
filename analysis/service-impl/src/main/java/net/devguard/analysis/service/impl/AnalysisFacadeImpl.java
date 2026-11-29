@@ -235,7 +235,7 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
 
             ReportRenderer.ReportContent content = new ReportRenderer.ReportContent(
                     view.scanId(), view.image(), view.scannerVersion(), view.scanDate(),
-                    java.time.Instant.now().toString(), view.status(),
+                    java.time.Instant.now().toString(), view.status(), view.errorMessage(),
                     rows, List.of("Rapport généré par DevGuard."));
 
             byte[] pdfBytes = reportRenderer.render(content);

@@ -2,3 +2,6 @@ dataset/
 vectorstore/
 .env
 analysis/.env
+reports/
+frontend/node_modules/
+frontend/vite-run.log

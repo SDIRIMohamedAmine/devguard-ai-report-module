@@ -31,5 +31,23 @@ export async function requestPdf(scanId: string): Promise<PdfStatusView> {
 
 export async function pdfReady(scanId: string): Promise<boolean> {
   const res = await fetch(`/api/reports/${encodeURIComponent(scanId)}/pdf`)
-  return res.ok
+  if (!res.ok) return false
+  const type = res.headers.get('content-type') ?? ''
+  return type.includes('application/pdf')
+}
+
+export async function downloadPdf(scanId: string): Promise<void> {
+  const res = await fetch(`/api/reports/${encodeURIComponent(scanId)}/pdf`)
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} ${res.statusText}`)
+  }
+  const blob = await res.blob()
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `report-${scanId}.pdf`
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  URL.revokeObjectURL(url)
 }

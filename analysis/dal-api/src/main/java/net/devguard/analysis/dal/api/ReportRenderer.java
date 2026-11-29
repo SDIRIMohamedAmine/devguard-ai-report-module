@@ -15,6 +15,7 @@ public interface ReportRenderer {
             String scanDate,
             String generatedAt,
             String status,
+            String errorMessage,
             java.util.List<VulnerabilityRow> vulnerabilities,
             java.util.List<String> footerNotes
     ) {
