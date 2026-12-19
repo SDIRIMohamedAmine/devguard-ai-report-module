@@ -33,3 +33,12 @@ export interface PdfStatusView {
   scanId: string
   pdfStatus: string
 }
+
+/** Entrée du catalogue de scans renvoyé par GET /api/scans (module scan). */
+export interface ScanSummaryView {
+  scanId: string
+  image: string | null
+  scannerVersion: string | null
+  scanDate: string | null
+  status: string
+}

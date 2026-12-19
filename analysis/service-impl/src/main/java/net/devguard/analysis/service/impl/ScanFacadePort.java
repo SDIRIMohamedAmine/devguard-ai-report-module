@@ -14,6 +14,13 @@ public interface ScanFacadePort {
 
     List<FindingDto> getFindings(String scanId);
 
+    /**
+     * Catalogue des scans connus du module scan : alimente le sélecteur de
+     * l'interface au lieu d'un identifiant tapé à la main.
+     * Module injoignable -> IllegalStateException ; aucun scan -> liste vide.
+     */
+    List<ScanSummary> listScans();
+
     record ScanSummary(
             String scanId,
             String image,

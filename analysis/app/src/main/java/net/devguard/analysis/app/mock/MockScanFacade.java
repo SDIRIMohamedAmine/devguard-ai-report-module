@@ -1,18 +1,17 @@
 package net.devguard.analysis.app.mock;
 
 import net.devguard.analysis.service.impl.ScanFacadePort;
-import org.springframework.context.annotation.Profile;
-import org.springframework.stereotype.Component;
 
 import java.util.List;
 import java.util.Optional;
 
 /**
- * Façade mock du module scan (profil mock) : simule la sortie de Clair
+ * Façade simulée du module scan : simule la sortie du scanner
  * sur une image nginx:1.24 avec 7 CVE réelles.
+ *
+ * Instanciée par {@link net.devguard.analysis.app.ScanFacadeConfig} quand
+ * {@code devguard.scan.base-url} est vide et que le profil actif est {@code mock}.
  */
-@Component
-@Profile("mock")
 public class MockScanFacade implements ScanFacadePort {
 
     @Override
@@ -24,6 +23,18 @@ public class MockScanFacade implements ScanFacadePort {
                 "2026-11-17T10:00:00Z",
                 "TERMINATED"
         ));
+    }
+
+    @Override
+    public List<ScanSummary> listScans() {
+        return List.of(
+                new ScanSummary("scan-001", "nginx:1.24", "Clair 4.7.4",
+                        "2026-11-17T10:00:00Z", "TERMINATED"),
+                new ScanSummary("scan-002", "billing-api:1.4", "Clair 4.7.4",
+                        "2026-11-17T11:30:00Z", "TERMINATED"),
+                new ScanSummary("scan-003", "devguard/does-not-exist:0.0.1", null,
+                        "2026-11-17T12:15:00Z", "FAILED")
+        );
     }
 
     @Override

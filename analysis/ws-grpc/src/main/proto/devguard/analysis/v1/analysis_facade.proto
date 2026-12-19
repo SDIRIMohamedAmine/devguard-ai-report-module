@@ -1,0 +1,91 @@
+syntax = "proto3";
+
+package devguard.analysis.v1;
+
+// Contrat gRPC de la facade publiee du module analysis (spec 6.5, ligne
+// "Façade AnalysisFacade"). Miroir de service-api : AnalysisFacade et ses DTO.
+// Expose par ws-grpc ; consommable par un service-grpc-cli d'un autre module.
+
+option java_multiple_files = true;
+option java_package = "net.devguard.analysis.v1";
+option java_outer_classname = "AnalysisFacadeProto";
+
+service AnalysisFacade {
+  // Asynchrone : accuse reception, le traitement continue en arriere-plan.
+  // Idempotent sur scan_id. Scan inconnu -> NOT_FOUND.
+  rpc RequestAnalysis(RequestAnalysisRequest) returns (AnalysisStatus);
+
+  // Lecture synchrone de l'etat en base. Absent -> NOT_FOUND.
+  rpc GetStatus(GetStatusRequest) returns (AnalysisStatus);
+
+  // Rapport complet (scan + findings + analyses IA). Absent -> NOT_FOUND.
+  rpc GetReport(GetReportRequest) returns (Report);
+
+  // Demande de generation du PDF (retour immediat du statut).
+  rpc RequestReportPdf(RequestPdfRequest) returns (PdfStatus);
+
+  // Telechargement du PDF (octets). Absent -> NOT_FOUND.
+  rpc GetReportPdf(RequestPdfRequest) returns (PdfDocument);
+}
+
+message RequestAnalysisRequest {
+  string scan_id = 1;
+}
+
+message GetStatusRequest {
+  string scan_id = 1;
+}
+
+message GetReportRequest {
+  string scan_id = 1;
+}
+
+message RequestPdfRequest {
+  string scan_id = 1;
+}
+
+message AnalysisStatus {
+  string scan_id = 1;
+  // PENDING | IN_PROGRESS | COMPLETED | PARTIAL | FAILED
+  string status = 2;
+  optional string error_message = 3;
+}
+
+message Report {
+  string scan_id = 1;
+  string image = 2;
+  string scanner_version = 3;
+  string scan_date = 4;
+  string status = 5;
+  optional string error_message = 6;
+  repeated Vulnerability vulnerabilities = 7;
+}
+
+message Vulnerability {
+  string cve_id = 1;
+  string package_name = 2;
+  string installed_version = 3;
+  optional string fixed_version = 4;
+  // CRITICAL | HIGH | MEDIUM | LOW | UNKNOWN
+  string severity = 5;
+  optional string scanner_description = 6;
+  // --- champs enrichis par l'IA (nulls si indisponibles) ---
+  optional string explanation = 7;
+  optional string impact = 8;
+  optional string recommendation = 9;
+  repeated string sources = 10;
+  bool ai_generated = 11;
+  bool context_sufficient = 12;
+}
+
+message PdfStatus {
+  string scan_id = 1;
+  // NOT_GENERATED | GENERATING | READY | FAILED
+  string pdf_status = 2;
+}
+
+message PdfDocument {
+  string scan_id = 1;
+  string content_type = 2;
+  bytes content = 3;
+}

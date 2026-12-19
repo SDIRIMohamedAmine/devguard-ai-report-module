@@ -75,4 +75,18 @@ class CaffeineCveMetadataAdapterTest {
         assertEquals("A", cache.get("CVE-A").orElseThrow().description());
         assertEquals("B", cache.get("CVE-B").orElseThrow().description());
     }
+
+    @Test
+    @DisplayName("stats : hit et miss sont bien comptés")
+    void recordsHitAndMiss() {
+        cache.get("CVE-inconnue");                                   // 1 miss
+        cache.put("CVE-2024-0004", CaffeineCveMetadataAdapter.of(
+                "CVE-2024-0004", "Desc", "3.0"));
+        cache.get("CVE-2024-0004");                                  // 1 hit
+        cache.get("CVE-2024-0004");                                  // 2 hits
+
+        assertEquals(1, cache.missCount());
+        assertEquals(2, cache.hitCount());
+        assertEquals(2.0 / 3.0, cache.hitRate(), 1e-9);
+    }
 }

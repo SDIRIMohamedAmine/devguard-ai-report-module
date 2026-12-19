@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 
 /**
  * Adaptateur LLM via Spring AI (ChatClient + OpenAI-compatible, ex. Groq Cloud).
@@ -100,6 +102,80 @@ public class SpringAiLlmAdapter implements LlmGateway {
                             .build())
                     .call()
                     .content();
+        } catch (RuntimeException e) {
+            if (isQuotaError(e)) {
+                throw new QuotaException(summarizeError(e));
+            }
+            throw e;
+        }
+    }
+
+    /**
+     * Streaming token par token, avec la même bascule de modèle que {@link #generate}.
+     * Un modèle n'est abandonné que si aucun jeton n'a encore été émis : une fois
+     * le flux démarré on ne peut plus changer sans casser la réponse en cours.
+     */
+    @Override
+    public void stream(LlmRequest request, TokenListener listener) {
+        List<String> ordered = orderedModels();
+        if (ordered.isEmpty()) {
+            listener.onError("Tous les modèles LLM sont en cooldown quota");
+            return;
+        }
+
+        RuntimeException lastError = null;
+        for (String model : ordered) {
+            AtomicBoolean emitted = new AtomicBoolean(false);
+            try {
+                streamModel(request, model, token -> {
+                    emitted.set(true);
+                    listener.onToken(token);
+                });
+                if (emitted.get()) {
+                    preferredModel = model;
+                    log.info("LLM stream OK via Spring AI, modèle {}", model);
+                    listener.onComplete(model);
+                    return;
+                }
+                lastError = new IllegalStateException("Réponse vide du modèle " + model);
+                log.warn("Modèle {} : flux vide", model);
+            } catch (QuotaException qe) {
+                if (emitted.get()) {
+                    listener.onError(summarizeError(qe));
+                    return;
+                }
+                lastError = qe;
+                long until = System.currentTimeMillis() + quotaCooldownMs;
+                quotaUntil.put(model, until);
+                log.warn("Modèle {} en quota (429) → cooldown {} min : {}",
+                        model, quotaCooldownMs / 60_000L, qe.getMessage());
+            } catch (RuntimeException e) {
+                if (emitted.get()) {
+                    listener.onError(summarizeError(e));
+                    return;
+                }
+                lastError = e;
+                log.warn("Modèle {} en échec (stream) : {}", model, e.getMessage());
+            }
+        }
+        listener.onError(lastError != null
+                ? summarizeError(lastError)
+                : "Aucun modèle LLM disponible");
+    }
+
+    private void streamModel(LlmRequest request, String model, Consumer<String> onToken) {
+        try {
+            chatClient.prompt()
+                    .system(request.systemPrompt())
+                    .user(request.userPrompt())
+                    .options(OpenAiChatOptions.builder()
+                            .withModel(model)
+                            .withTemperature(temperature)
+                            .build())
+                    .stream()
+                    .content()
+                    .doOnNext(onToken)
+                    .blockLast();
         } catch (RuntimeException e) {
             if (isQuotaError(e)) {
                 throw new QuotaException(summarizeError(e));

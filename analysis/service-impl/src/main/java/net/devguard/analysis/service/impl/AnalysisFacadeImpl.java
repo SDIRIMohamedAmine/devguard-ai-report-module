@@ -14,6 +14,7 @@ import net.devguard.analysis.service.api.dto.AnalysisStatusView;
 import net.devguard.analysis.service.api.dto.PdfDocumentView;
 import net.devguard.analysis.service.api.dto.PdfStatusView;
 import net.devguard.analysis.service.api.dto.ReportView;
+import net.devguard.analysis.service.api.dto.ScanSummaryView;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -83,10 +84,23 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
         report.markInProgress();
         analysisRepository.saveReport(report);
 
+        // La vue est figee AVANT le lancement : processAnalysis muterait
+        // l'entite en arriere-plan et le statut rendu serait non deterministe.
+        AnalysisStatusView view = toStatusView(report);
+
         // Traitement asynchrone
         executor.submit(() -> processAnalysis(scanId));
 
-        return toStatusView(report);
+        return view;
+    }
+
+    @Override
+    public List<ScanSummaryView> listScans() {
+        return scanFacade.listScans().stream()
+                .map(summary -> new ScanSummaryView(
+                        summary.scanId(), summary.image(), summary.scannerVersion(),
+                        summary.scanDate(), summary.status()))
+                .toList();
     }
 
     // package-private pour les tests unitaires (appel synchrone)

@@ -1,0 +1,56 @@
+syntax = "proto3";
+
+package devguard.scan.v1;
+
+// Contrat de la facade du module scan ("Clair"), cote analysis (spec 6.5).
+// Miroir exact de ScanFacadePort / CLAIR_CONTRACT.md :
+//   getScanSummary(scanId) -> ScanSummary
+//   getFindings(scanId)    -> [Finding]
+// Un scan inconnu repond gRPC NOT_FOUND (chez nous : Optional.empty() / []).
+
+option java_multiple_files = true;
+option java_package = "net.devguard.scan.v1";
+option java_outer_classname = "ScanFacadeProto";
+
+service ScanFacade {
+  // Resume du scan : image, version du scanner, date, statut.
+  rpc GetScanSummary(GetScanSummaryRequest) returns (ScanSummary);
+
+  // Liste normalisee des findings du scan.
+  rpc GetFindings(GetFindingsRequest) returns (FindingsResponse);
+}
+
+message GetScanSummaryRequest {
+  string scan_id = 1;
+}
+
+message GetFindingsRequest {
+  string scan_id = 1;
+}
+
+message ScanSummary {
+  string scan_id = 1;
+  string image = 2;
+  string scanner_version = 3;
+  // ISO-8601 UTC, ex. "2026-11-27T18:57:18Z"
+  string scan_date = 4;
+  // ex. "TERMINATED"
+  string status = 5;
+}
+
+message FindingsResponse {
+  repeated Finding findings = 1;
+}
+
+message Finding {
+  string cve_id = 1;
+  string package_name = 2;
+  string installed_version = 3;
+  // null si inconnu -> optional pour distinguer "absent" de "chaine vide"
+  optional string fixed_version = 4;
+  // CRITICAL | HIGH | MEDIUM | LOW | UNKNOWN
+  string severity = 5;
+  optional string scanner_description = 6;
+  // ex. "layer:sha256:a1b2c3" ou "source:go.mod"
+  optional string layer_or_source = 7;
+}

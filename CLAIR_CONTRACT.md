@@ -22,7 +22,7 @@ public interface ScanFacadePort {
             String image,            // ex. "nginx:1.24"
             String scannerVersion,   // ex. "Clair 4.7.4"
             String scanDate,         // ISO-8601 UTC, ex. "2026-11-17T10:00:00Z"
-            String status            // ex. "TERMINATED"
+            String status            // PENDING | RUNNING | TERMINATED | FAILED
     ) {}
 
     record FindingDto(
@@ -41,7 +41,7 @@ public interface ScanFacadePort {
 - `severity` : majuscules (`fromString` accepte minuscules mais renvoie
   `UNKNOWN` si la valeur n'est pas dans l'enum).
 - `getScanSummary` doit renvoyer `Optional.empty()` si le scanId est inconnu
-  → erreur `400 Scan introuvable`.
+  → l'API renvoie **404** (corps vide) sur `POST /api/analyses/{scanId}`.
 - `getFindings` : liste vide → rapport `FAILED` « Aucun finding reçu ».
 - Ordre des findings : libre (le rapport suit l'ordre renvoyé).
 
@@ -87,16 +87,92 @@ scanDate **2026-11-17T10:00:00Z**, status **TERMINATED**, 7 findings :
 
 ## 3. Branchement réel (sans toucher au reste)
 
-Le mock est `@Profile("mock")` dans :
-`analysis/app/.../mock/MockScanFacade.java`
+**L'adaptateur HTTP est déjà fourni** : `HttpScanFacade`
+(`analysis/app/.../scan/HttpScanFacade.java`) appelle vos deux endpoints :
 
-Pour passer à Clair :
-1. Écrire une classe `ClairScanFacade implements ScanFacadePort`
-   (parse la sortie Clair → ces records).
-2. La mettre `@Profile("clair")` (ou `!mock`).
-3. Lancer avec `--spring.profiles.active=clair` (ou mock+clair selon besoin).
+| Notre appel | Votre endpoint | Réponse |
+|---|---|---|
+| `getScanSummary(scanId)` | `GET {base}/contract/scans/{scanId}/summary` | `200` objet, `404` si inconnu |
+| `getFindings(scanId)` | `GET {base}/contract/scans/{scanId}/findings` | `200` liste, `404` si inconnu |
+
+Endpoints facultatifs exposés par le module scan (non utilisés par nous, utiles
+au débogage) :
+
+| Endpoint | Réponse |
+|---|---|
+| `GET {base}/contract/scans` | liste des résumés, du plus récent au plus ancien |
+| `GET {base}/contract/scans/{scanId}` | résumé + champ `findings` dans un seul objet |
+| `GET {base}/actuator/health` | santé, **sans jeton** |
+| `GET {base}/swagger-ui.html` | Swagger, **sans jeton** |
+
+Activation : renseigner la base URL (**elle contient `/api`**) dans un `.env`
+(racine, `analysis/` ou `analysis/app/`) :
+
+```
+SCAN_MODULE_BASE_URL=http://<ip-tailscale>:8080/api
+```
+
+ou en argument JVM : `-Ddevguard.scan.base-url=http://<ip>:8080/api`.
+
+### Valeurs de `status`
+
+Le champ `status` du résumé vaut `PENDING` | `RUNNING` | `TERMINATED` |
+`FAILED`. Nous le stockons tel quel dans le rapport **sans le valider** : seuls
+`image`, `scannerVersion` et `scanDate` sont lus. Un scan `RUNNING` dont les
+findings sont encore incomplets produirait donc un rapport partiel — le
+déclenchement normal passe par Kafka, après la fin du scan.
+
+### Authentification (exigée par le module scan)
+
+Vos deux endpoints répondent désormais :
+
+```
+HTTP 401
+{"error":"Missing or invalid X-Scanner-Token header"}
+```
+
+sans l'en-tête **`X-Scanner-Token`**. Le contrôle passe **avant** la recherche
+du scan : c'est pourquoi un `scanId` inconnu répond aussi `401` sans jeton, et
+`404` avec le bon.
+
+Nous l'envoyons sur chaque requête dès que le jeton est configuré :
+
+```
+SCAN_MODULE_TOKEN=<valeur reçue en privé du module scan>
+```
+
+ou en argument JVM : `-Ddevguard.scan.token=<valeur>`. La valeur est lue
+uniquement depuis l'environnement : jamais dans le code ni dans Git.
+
+- Jeton absent ou refusé → `IllegalStateException("Module scan : HTTP 401 sur
+  summary pour <id> - en-tete X-Scanner-Token absent ou refuse ; renseignez
+  devguard.scan.token (SCAN_MODULE_TOKEN)")` → rapport `FAILED`.
+- Côté module scan, le jeton est lu depuis `DEVGUARD_API_TOKEN` ; s'il change,
+  seule notre variable d'environnement est à mettre à jour.
+
+- Base URL vide → mode simulé (`MockScanFacade` en profil `mock`).
+- Votre `404` (`{"error":"Scan introuvable","scanId":"…"}`) →
+  `Optional.empty()` / liste vide (pas d'erreur chez nous).
+- Un scan terminé **sans** vulnérabilité renvoie `[]`, jamais `404` → rapport
+  `FAILED` « Aucun finding reçu ».
+- Votre module hors ligne → `IllegalStateException("Module scan injoignable (…)")`
+  et le rapport passe en `FAILED`.
 
 Aucune modification dans `service-impl`, `ws-rest`, `dal-pdf`, ni frontend.
+
+### Transport : HTTP (le gRPC n'est pas déployé)
+
+Le module scan **n'expose pas** de service gRPC `devguard.scan.v1.ScanFacade`
+et ce n'est pas prévu à court terme (réponse du 3 décembre 2026). Laissez donc
+`SCAN_MODULE_GRPC_TARGET` **vide** : notre priorité de transports sélectionne
+alors automatiquement l'adaptateur HTTP ci-dessus.
+
+Notre contrat gRPC reste écrit (`GRPC_CONTRACT.md` §1) : si le module scan
+l'active un jour, il reprendra le `.proto` tel quel et l'authentification se
+fera par **metadata** `x-scanner-token` — à valider à ce moment-là.
+
+- Délai par appel, si le gRPC était activé : `SCAN_MODULE_GRPC_DEADLINE_MS`
+  (défaut `5000`).
 
 ---
 

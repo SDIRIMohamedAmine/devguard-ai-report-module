@@ -136,4 +136,31 @@ class PyramidBoundaryTest {
 
         rule.check(classes);
     }
+
+    @Test
+    @DisplayName("gRPC n'est utilisé que dans service-grpc-cli et ws-grpc")
+    void grpcOnlyInGrpcModules() {
+        ArchRule rule = noClasses()
+                .that().resideOutsideOfPackage("..service.grpc.cli..")
+                .and().resideOutsideOfPackage("..ws.grpc..")
+                // Stubs générés par protoc pour ws-grpc : ils portent io.grpc
+                // par nature, ce n'est pas du code écrit à la main.
+                .and().resideOutsideOfPackage("net.devguard.analysis.v1..")
+                .should().dependOnClassesThat().resideInAPackage("io.grpc..")
+                .because("gRPC est confiné aux modules service-grpc-cli et ws-grpc");
+
+        rule.check(classes);
+    }
+
+    @Test
+    @DisplayName("service-grpc-cli n'est référencé que par app")
+    void grpcClientOnlyUsedByApp() {
+        ArchRule rule = noClasses()
+                .that().resideOutsideOfPackage("..app..")
+                .and().resideOutsideOfPackage("..service.grpc.cli..")
+                .should().dependOnClassesThat().resideInAPackage("..service.grpc.cli..")
+                .because("le client gRPC n'est câblé que par l'assemblage");
+
+        rule.check(classes);
+    }
 }

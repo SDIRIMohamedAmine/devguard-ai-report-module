@@ -216,16 +216,20 @@ class AnalysisFacadeImplTest {
         ReportEntity failed = existingReport(AnalysisStatus.FAILED);
         when(analysisRepository.findReportByScanId(SCAN_ID)).thenReturn(Optional.of(failed));
         when(scanFacade.getScanSummary(SCAN_ID)).thenReturn(Optional.of(summary()));
-        when(scanFacade.getFindings(SCAN_ID)).thenReturn(List.of(
+        // Consommés par la tâche asynchrone, qui peut encore tourner (ou non)
+        // quand le test se termine : stubs lenients pour que la strictness de
+        // Mockito ne dépende pas de l'ordonnancement du pool de workers.
+        lenient().when(scanFacade.getFindings(SCAN_ID)).thenReturn(List.of(
                 finding("CVE-2024-0001", "nginx", "HIGH")));
-        when(ragOrchestrator.analyzeFinding(eq(SCAN_ID), any()))
+        lenient().when(ragOrchestrator.analyzeFinding(eq(SCAN_ID), any()))
                 .thenReturn(successResult());
 
         AnalysisStatusView view = facade.requestAnalysis(SCAN_ID);
 
+        // La vue est figée avant le lancement asynchrone : déterministe.
         assertEquals("IN_PROGRESS", view.status());
         verify(scanFacade).getScanSummary(SCAN_ID);
-        // 1× par requestAnalysis + 1× par processAnalysis asynchrone
+        // Au minimum le save synchrone de requestAnalysis
         verify(analysisRepository, atLeastOnce()).saveReport(failed);
     }
 
@@ -248,6 +252,25 @@ class AnalysisFacadeImplTest {
 
         assertTrue(status.isPresent());
         assertEquals("IN_PROGRESS", status.get().status());
+    }
+
+    @Test
+    @DisplayName("listScans : catalogue miroir du module scan (sélecteur)")
+    void listScansMirrorsPortCatalog() {
+        when(scanFacade.listScans()).thenReturn(List.of(
+                new ScanFacadePort.ScanSummary("scan-010", "alpine:3.20", "Trivy 0.76.2",
+                        "2026-11-27T20:06:57Z", "TERMINATED"),
+                new ScanFacadePort.ScanSummary("scan-011", "alpine:3.20", null,
+                        "2026-11-27T20:06:57Z", "FAILED")));
+
+        var catalog = facade.listScans();
+
+        assertEquals(2, catalog.size());
+        assertEquals("scan-010", catalog.get(0).scanId());
+        assertEquals("alpine:3.20", catalog.get(0).image());
+        assertEquals("Trivy 0.76.2", catalog.get(0).scannerVersion());
+        assertNull(catalog.get(1).scannerVersion(), "scannerVersion null doit passer");
+        assertEquals("FAILED", catalog.get(1).status());
     }
 
     // ── helpers ──

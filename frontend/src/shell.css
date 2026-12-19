@@ -1,0 +1,139 @@
+/* ==========================================================================
+   DEV SEULEMENT — jamais livré au shell Angular de Module A.
+   Contient la chrome que l'hôte fournit lui-même : html/body + header/footer.
+   ========================================================================== */
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+}
+
+body {
+  font-family: 'Fira Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-size: 16px;
+  line-height: 1.55;
+  color: #e6edf3;
+  background-color: #05070a;
+  background-image:
+    linear-gradient(rgba(56, 189, 248, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.04) 1px, transparent 1px),
+    radial-gradient(1100px 480px at 50% -10%, rgba(0, 255, 65, 0.07), transparent 65%);
+  background-size: 44px 44px, 44px 44px, 100% 720px;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+.dg-dev-shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.dg-dev-shell .dev-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: rgba(5, 7, 10, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid #1c2733;
+}
+
+.dg-dev-shell .dev-header-inner {
+  max-width: 1180px;
+  margin: 0 auto;
+  min-height: 64px;
+  padding: 8px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.dg-dev-shell .brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.dg-dev-shell .logo {
+  width: 42px;
+  height: 42px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: #00ff41;
+  background: rgba(0, 255, 65, 0.08);
+  border: 1px solid rgba(0, 255, 65, 0.4);
+  border-radius: 12px;
+}
+
+.dg-dev-shell .brand-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.dg-dev-shell .brand-name {
+  font-family: 'Fira Code', Consolas, monospace;
+  font-weight: 700;
+  font-size: 0.95rem;
+  letter-spacing: 0.16em;
+  color: #e6edf3;
+}
+
+.dg-dev-shell .brand-sub {
+  font-size: 0.74rem;
+  color: #8593a6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dg-dev-shell .dev-tag {
+  font-family: 'Fira Code', Consolas, monospace;
+  font-size: 0.64rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #8593a6;
+  border: 1px solid #1c2733;
+  border-radius: 999px;
+  padding: 4px 10px;
+}
+
+.dg-dev-shell .dev-main {
+  flex: 1;
+}
+
+.dg-dev-shell .dev-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 12px;
+  padding: 24px;
+  border-top: 1px solid #1c2733;
+  font-size: 0.78rem;
+  color: #8593a6;
+}
+
+.dg-dev-shell .dev-footer code {
+  font-family: 'Fira Code', Consolas, monospace;
+  font-size: 0.74rem;
+  padding: 2px 6px;
+  background: #131c26;
+  border: 1px solid #1c2733;
+  border-radius: 4px;
+  color: #9fb4c9;
+}
+
+.dg-dev-shell .dev-footer strong {
+  color: #7d8b9e;
+  font-weight: 600;
+}

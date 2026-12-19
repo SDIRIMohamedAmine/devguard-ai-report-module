@@ -4,7 +4,9 @@ import net.devguard.analysis.service.api.dto.AnalysisStatusView;
 import net.devguard.analysis.service.api.dto.PdfDocumentView;
 import net.devguard.analysis.service.api.dto.PdfStatusView;
 import net.devguard.analysis.service.api.dto.ReportView;
+import net.devguard.analysis.service.api.dto.ScanSummaryView;
 
+import java.util.List;
 import java.util.Optional;
 
 /**
@@ -18,6 +20,13 @@ public interface AnalysisFacade {
      * Idempotent sur scanId.
      */
     AnalysisStatusView requestAnalysis(String scanId);
+
+    /**
+     * Catalogue des scans connus du module scan : alimente le sélecteur de
+     * l'interface (choix au lieu d'un identifiant tapé).
+     * Module scan injoignable ou jeton refusé -> IllegalStateException.
+     */
+    List<ScanSummaryView> listScans();
 
     /** Lecture synchrone de l'état en base. */
     Optional<AnalysisStatusView> getStatus(String scanId);

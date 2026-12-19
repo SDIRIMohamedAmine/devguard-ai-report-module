@@ -46,9 +46,14 @@ public interface ScanFacadePort {
 ```
 
 - `severity` en majuscules : `CRITICAL | HIGH | MEDIUM | LOW | UNKNOWN`.
-- `getScanSummary` → `Optional.empty()` si scanId inconnu.
-- Brancheable sans rien changer au reste (profil `mock` → `MockScanFacade`,
-  profil réel → votre adapter, cf. section 5).
+- `getScanSummary` → `Optional.empty()` si scanId inconnu (l'API renvoie alors `404`).
+- **Deux modes de branchement**, pilotés par `devguard.scan.base-url` :
+  - **vide** → mode simulé (`MockScanFacade` en profil `mock`, sinon stub vide) ;
+  - **renseignée** → `HttpScanFacade` interroge vos endpoints réels :
+    `{base}/contract/scans/{id}/summary` et `{base}/contract/scans/{id}/findings`
+    (cf. `CLAIR_CONTRACT.md` §3). Ex. Tailscale :
+    `SCAN_MODULE_BASE_URL=http://<ip-tailscale>:8080/api` dans un `.env`.
+- Brancheable sans rien changer au reste (cf. section 5).
 
 ### 2.2 Déclencheur asynchrone — événement « scan terminé »
 
@@ -210,5 +215,7 @@ Tout est déjà câblé derrière des profils/clés — **aucune modification da
 - **UI, authentification** → frontend / à arbitrer avec l'encadrant.
 - **Contexte NVD, prompts, LLM, embeddings, PDF** → gérés interne au module,
   derrière mes ports (`dal-api`) ; personne n'a rien à produire là-dessus.
-- **gRPC** : pas encore de `.proto` — à décider avec l'équipe (section 5
-  fonctionne très bien en co-déploiement).
+- **gRPC** : contrat défini dans `GRPC_CONTRACT.md` (deux `.proto`, un par
+  sens). Il est **désactivé par défaut** — la section 5 fonctionne très bien en
+  co-déploiement ; à activer seulement si les modules sont dans des processus
+  distincts.

@@ -1,21 +1,31 @@
+import type { ScanSummaryView } from '../types'
 import { IconDownload, IconPlay } from './Icons'
+import ScanPicker from './ScanPicker'
 
 export interface ControlPanelProps {
+  scans: ScanSummaryView[]
+  scansLoading: boolean
+  scansError: string | null
   scanId: string
-  onScanIdChange: (value: string) => void
   running: boolean
   ready: boolean
   pdfState: 'idle' | 'generating' | 'ready'
+  onRefreshScans: () => void
+  onScanChange: (scan: ScanSummaryView) => void
   onAnalyze: () => void
   onPdfAction: () => void
 }
 
 export default function ControlPanel({
+  scans,
+  scansLoading,
+  scansError,
   scanId,
-  onScanIdChange,
   running,
   ready,
   pdfState,
+  onRefreshScans,
+  onScanChange,
   onAnalyze,
   onPdfAction,
 }: ControlPanelProps) {
@@ -32,30 +42,30 @@ export default function ControlPanel({
     <section className="panel controls" aria-label="Commandes d'analyse">
       <div className="controls-grid">
         <div className="field">
-          <label className="kicker" htmlFor="scan-id">
-            Scan ID
-          </label>
-          <div className={`input-shell ${running ? 'is-locked' : ''}`}>
-            <span className="input-prefix" aria-hidden="true">
-              {'>'}
+          <div className="field-head">
+            <span className="kicker" id="scan-picker-label">
+              Scan à analyser
             </span>
-            <input
-              id="scan-id"
-              value={scanId}
-              onChange={(e) => onScanIdChange(e.target.value)}
-              placeholder="scan-001"
-              disabled={running}
-              spellCheck={false}
-              autoComplete="off"
-              aria-describedby="scan-id-hint"
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && canAnalyze) onAnalyze()
-              }}
-            />
-            {running && <span className="input-lock">verrouillé</span>}
+            <span className="field-current" aria-hidden="true">
+              {scanId ? `> ${scanId}` : '> aucun scan choisi'}
+            </span>
           </div>
-          <p className="hint" id="scan-id-hint">
-            Entrée pour lancer · identifiant fourni par le module scan
+
+          <ScanPicker
+            scans={scans}
+            loading={scansLoading}
+            error={scansError}
+            selectedId={scanId || null}
+            disabled={running}
+            onSelect={onScanChange}
+            onRefresh={onRefreshScans}
+            labelledBy="scan-picker-label"
+          />
+
+          <p className="hint">
+            {running
+              ? 'Analyse en cours — le sélecteur est verrouillé'
+              : 'Choisissez un scan du module scan, puis lancez l’analyse'}
           </p>
         </div>
 

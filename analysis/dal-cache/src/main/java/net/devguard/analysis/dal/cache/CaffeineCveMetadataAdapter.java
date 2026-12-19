@@ -21,7 +21,34 @@ public class CaffeineCveMetadataAdapter implements CveMetadataCache {
         this.cache = Caffeine.newBuilder()
                 .maximumSize(maxSize)
                 .expireAfterWrite(Duration.ofMinutes(expireMinutes))
+                // Compte les hit/miss : sans cela stats() est toujours nul et
+                // l'interet du cache n'est pas mesurable.
+                .recordStats()
                 .build();
+    }
+
+    /**
+     * Statistiques d'entrée/sortie, en primitives seulement : le type
+     * {@code CacheStats} de Caffeine reste confiné à ce paquet (règle
+     * ArchUnit {@code caffeineOnlyInDalCache}), donc les consommateurs
+     * (jauges actuator) ne dépendent jamais de Caffeine.
+     */
+    public long hitCount() {
+        return cache.stats().hitCount();
+    }
+
+    public long missCount() {
+        return cache.stats().missCount();
+    }
+
+    /** Taux de réussite entre 0 et 1 ; 0 si aucune demande n'a été faite. */
+    public double hitRate() {
+        return cache.stats().hitRate();
+    }
+
+    /** Nombre d'entrées actuellement en mémoire. */
+    public long estimatedSize() {
+        return cache.estimatedSize();
     }
 
     @Override

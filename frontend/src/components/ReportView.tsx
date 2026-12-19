@@ -13,9 +13,11 @@ export interface ReportViewProps {
   report: ReportView
   pdfState: 'idle' | 'generating' | 'ready'
   onPdfAction: () => void
+  /** Demande à l'hôte d'ouvrir le résultat brut de l'analyse. */
+  onOpenScan?: () => void
 }
 
-export default function ReportPanel({ report, pdfState, onPdfAction }: ReportViewProps) {
+export default function ReportPanel({ report, pdfState, onPdfAction, onOpenScan }: ReportViewProps) {
   const [filter, setFilter] = useState<SeverityFilter>('ALL')
 
   const counts = report.vulnerabilities.reduce(
@@ -57,14 +59,22 @@ export default function ReportPanel({ report, pdfState, onPdfAction }: ReportVie
             <span className={`badge badge--${report.status.toLowerCase()}`}>{statusLabel}</span>
           </div>
         </div>
-        <button
-          className="btn btn-ghost btn-sm"
-          onClick={onPdfAction}
-          disabled={pdfState === 'generating'}
-        >
-          <IconDownload size={14} />
-          {pdfLabel}
-        </button>
+        <div className="report-actions">
+          {onOpenScan && (
+            <button className="btn btn-ghost btn-sm" onClick={onOpenScan}>
+              <IconRadar size={14} />
+              Voir le résultat brut
+            </button>
+          )}
+          <button
+            className="btn btn-ghost btn-sm"
+            onClick={onPdfAction}
+            disabled={pdfState === 'generating'}
+          >
+            <IconDownload size={14} />
+            {pdfLabel}
+          </button>
+        </div>
       </header>
 
       <ul className="meta">

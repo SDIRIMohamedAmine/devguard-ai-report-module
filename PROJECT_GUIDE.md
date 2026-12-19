@@ -228,16 +228,31 @@ Here is each submodule, **why it exists as its own folder** (Maven module = a ph
 
 **Why it exists (and not in `dal-messaging`):** a consumer *starts business logic*, so it must call the facade — only `ws-*` and `service-impl` may do that. This is the spec's deliberate deviation from the white paper (documented in section 6.3 of the cahier des charges).
 
-### 4.13 `ws-grpc/` — gRPC exposure (placeholder)
+### 4.13 `ws-grpc/` — gRPC exposure
 
-Currently an empty scaffold (no `.proto` yet). Reserved so the module anatomy matches the spec: when the `scan` module runs as a separate process, `analysis` will call `ScanFacade` over gRPC through here + a `service-grpc-cli`.
+Exposes `AnalysisFacade` over gRPC (`analysis_facade.proto`, package
+`devguard.analysis.v1`): a transport-agnostic mirror of `service-api`, which is
+the only thing this module depends on — same rule as every other `ws-*`. Error
+mapping lives here (`IllegalArgumentException` / `Optional.empty()` →
+`NOT_FOUND`, anything else → `INTERNAL`).
+
+Disabled by default (`devguard.grpc.enabled=false`, port `9091`), so REST keeps
+working whether or not the gRPC server is on. Contract: `GRPC_CONTRACT.md`.
+
+**The outbound side lives in `service-grpc-cli/`**: it holds the scan module's
+`.proto` (`devguard/scan/v1/scan_facade.proto`) plus `ScanFacadeGrpcClient`
+(channel, deadline, gRPC status mapping). That module depends on gRPC and
+protobuf only — the proto → `ScanFacadePort` translation is done in `app`,
+keeping business types out of the transport layer. (Spec §6.3 places
+`service-grpc-cli` under `service-api`; the deviation is documented in
+`GRPC_CONTRACT.md` §4.)
 
 ### 4.14 `app/` — the assembly (the only place concrete classes meet)
 
 | File | Why it's here |
 |---|---|
 | `AnalysisApplication.java` | Spring Boot entry point. The `@ComponentScan` / `@EntityScan` / `@EnableJpaRepositories` annotations *are* the assembly: they tell Spring which adapter packages to wire. |
-| `ScanFacadeStubConfig.java` | Provides an empty stub of `ScanFacadePort` when the real `scan` module isn't wired (`@Profile("!mock")`, `@ConditionalOnMissingBean`). |
+| `ScanFacadeConfig.java` | Provides the single `ScanFacadePort` bean and picks the transport: `devguard.scan.grpc-target` → gRPC, else `devguard.scan.base-url` → HTTP, else `MockScanFacade` (profile `mock`), else an empty stub. |
 | `env/DotEnvEnvironmentPostProcessor.java` | Loads `.env` files into the Spring environment (registered via `META-INF/spring.factories`) — config concern, so it belongs at the assembly edge. |
 | `mock/MockScanFacade.java` | Mock profile: simulates a Clair scan of `nginx:1.24` with **7 real CVEs** (xz-utils backdoor, Looney Tunables, regreSSHion, etc.) so the demo works without the `scan` module. |
 | `mock/MockCveContextSource.java` | Mock profile: canned NVD contexts, so no external calls during tests/demo. |
@@ -383,7 +398,7 @@ Tests: `CveChunkerTest`, `VectorIndexBuilderTest` (fake deterministic embedder �
 ## 10. Current state / known gaps (honest notes)
 
 - The **`scan` module does not exist yet** — `ScanFacadePort` is served by `MockScanFacade` (profile `mock`) or an empty stub. `CLAIR_CONTRACT.md` defines what the cybersecurity team must implement.
-- **`ws-grpc` is an empty placeholder** (no `.proto`); gRPC facade calls between modules are future work.
+- **gRPC is implemented but off by default**: `service-grpc-cli` (calls the `scan` module's `ScanFacade`) and `ws-grpc` (exposes `AnalysisFacade`, port 9091) both ship a `.proto`; see `GRPC_CONTRACT.md`. It only activates when `SCAN_MODULE_GRPC_TARGET` / `GRPC_ENABLED` are set, so co-deployed setups are unaffected.
 - **Kafka is optional**: profile `mock` disables it entirely; `ScanCompletedConsumer` + `KafkaAnalysisEventAdapter` only activate without the mock profile.
 - `RagOrchestrator` parses the LLM's JSON output with a hand-rolled string scanner (noted in-code as "to be replaced by Jackson").
 - `KnowledgeIndex` is in-memory only — no real vector store yet (spec leaves this open).
