@@ -8,9 +8,10 @@ export default defineConfig({
     // Ecoute sur toutes les interfaces : sans ça Vite ne bind que ::1 et
     // le site est inaccessible depuis l'IP Tailscale (100.x.x.x).
     host: true,
-    // Tunnel cloudflared temporaire : le Host est un sous-domaine
-    // trycloudflare.com, que le host check de Vite refuse par defaut.
-    allowedHosts: ['.trycloudflare.com'],
+    // Hotes acceptes par le host check de Vite (sinon 403 "Blocked request").
+    // .ts.net     : HTTPS Tailscale (tailscale serve)
+    // .trycloudflare.com : tunnel temporaire, si reutilise
+    allowedHosts: ['.ts.net', '.trycloudflare.com'],
     proxy: {
       '/api': {
         target: 'http://localhost:8080',
