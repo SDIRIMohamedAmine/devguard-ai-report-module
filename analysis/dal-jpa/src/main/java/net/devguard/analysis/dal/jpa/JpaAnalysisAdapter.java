@@ -5,9 +5,11 @@ import net.devguard.analysis.dal.jpa.repo.JpaReportRepository;
 import net.devguard.analysis.dal.jpa.repo.JpaVulnerabilityAnalysisRepository;
 import net.devguard.analysis.infra.entity.ReportEntity;
 import net.devguard.analysis.infra.entity.VulnerabilityAnalysis;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Component
@@ -30,6 +32,16 @@ public class JpaAnalysisAdapter implements AnalysisRepository {
     @Override
     public Optional<ReportEntity> findReportByScanId(String scanId) {
         return reportRepository.findById(scanId);
+    }
+
+    @Override
+    public List<ReportEntity> findAllReports() {
+        return reportRepository.findAll(Sort.by(Sort.Direction.DESC, "createdAt"));
+    }
+
+    @Override
+    public Map<String, Long> countAnalysesByScanId() {
+        return analysisRepository.countByScanIdAsMap();
     }
 
     @Override

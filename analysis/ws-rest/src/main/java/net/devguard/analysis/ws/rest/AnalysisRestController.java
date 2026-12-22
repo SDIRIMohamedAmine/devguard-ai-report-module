@@ -2,14 +2,17 @@ package net.devguard.analysis.ws.rest;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PreDestroy;
+import jakarta.servlet.http.HttpServletRequest;
 import net.devguard.analysis.service.api.AnalysisFacade;
 import net.devguard.analysis.service.api.ChatFacade;
 import net.devguard.analysis.service.api.dto.AnalysisStatusView;
 import net.devguard.analysis.service.api.dto.ChatRequest;
 import net.devguard.analysis.service.api.dto.PdfDocumentView;
 import net.devguard.analysis.service.api.dto.PdfStatusView;
+import net.devguard.analysis.service.api.dto.ReportSummaryView;
 import net.devguard.analysis.service.api.dto.ReportView;
 import net.devguard.analysis.service.api.dto.ScanSummaryView;
+import net.devguard.analysis.ws.rest.security.JwtAuthFilter;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -46,9 +49,11 @@ public class AnalysisRestController {
     }
 
     @PostMapping("/analyses/{scanId}")
-    public ResponseEntity<AnalysisStatusView> requestAnalysis(@PathVariable String scanId) {
+    public ResponseEntity<AnalysisStatusView> requestAnalysis(@PathVariable String scanId,
+                                                              HttpServletRequest request) {
         try {
-            AnalysisStatusView status = analysisFacade.requestAnalysis(scanId);
+            AnalysisStatusView status =
+                    analysisFacade.requestAnalysis(scanId, currentUser(request));
             return ResponseEntity.status(HttpStatus.ACCEPTED).body(status);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.notFound().build();
@@ -72,28 +77,44 @@ public class AnalysisRestController {
     }
 
     @GetMapping("/analyses/{scanId}")
-    public ResponseEntity<AnalysisStatusView> getStatus(@PathVariable String scanId) {
-        return analysisFacade.getStatus(scanId)
+    public ResponseEntity<AnalysisStatusView> getStatus(@PathVariable String scanId,
+                                                        HttpServletRequest request) {
+        return analysisFacade.getStatus(scanId, currentUser(request))
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
 
+    /**
+     * Historique des rapports (page « mes rapports ») : du plus recent au plus
+     * ancien, avec l'image, la date et le nombre de vulnerabilites. Restreint
+     * aux rapports de l'appelant.
+     */
+    @GetMapping("/reports")
+    public ResponseEntity<List<ReportSummaryView>> listReports(HttpServletRequest request) {
+        return ResponseEntity.ok(analysisFacade.listReports(currentUser(request)));
+    }
+
     @GetMapping("/reports/{scanId}")
-    public ResponseEntity<ReportView> getReport(@PathVariable String scanId) {
-        return analysisFacade.getReport(scanId)
+    public ResponseEntity<ReportView> getReport(@PathVariable String scanId,
+                                                HttpServletRequest request) {
+        return analysisFacade.getReport(scanId, currentUser(request))
                 .map(ResponseEntity::ok)
                 .orElse(ResponseEntity.notFound().build());
     }
 
     @PostMapping("/reports/{scanId}/pdf")
-    public ResponseEntity<PdfStatusView> requestPdf(@PathVariable String scanId) {
-        PdfStatusView status = analysisFacade.requestReportPdf(scanId);
+    public ResponseEntity<PdfStatusView> requestPdf(@PathVariable String scanId,
+                                                    HttpServletRequest request) {
+        PdfStatusView status =
+                analysisFacade.requestReportPdf(scanId, currentUser(request));
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(status);
     }
 
     @GetMapping("/reports/{scanId}/pdf")
-    public ResponseEntity<byte[]> getPdf(@PathVariable String scanId) {
-        Optional<PdfDocumentView> doc = analysisFacade.getReportPdf(scanId);
+    public ResponseEntity<byte[]> getPdf(@PathVariable String scanId,
+                                         HttpServletRequest request) {
+        Optional<PdfDocumentView> doc =
+                analysisFacade.getReportPdf(scanId, currentUser(request));
         if (doc.isEmpty()) {
             return ResponseEntity.notFound().build();
         }
@@ -114,8 +135,10 @@ public class AnalysisRestController {
             consumes = MediaType.APPLICATION_JSON_VALUE,
             produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public ResponseEntity<SseEmitter> chat(@PathVariable String scanId,
-                                            @RequestBody ChatRequest request) {
-        if (analysisFacade.getStatus(scanId).isEmpty()) {
+                                            @RequestBody ChatRequest request,
+                                            HttpServletRequest httpRequest) {
+        String userId = currentUser(httpRequest);
+        if (analysisFacade.getStatus(scanId, userId).isEmpty()) {
             return ResponseEntity.notFound().build();
         }
         if (request == null || request.message() == null || request.message().isBlank()) {
@@ -165,6 +188,16 @@ public class AnalysisRestController {
             // client déconnecté ou flux fermé : on abandonne en silence
             emitter.complete();
         }
+    }
+
+    /**
+     * Claim {@code sub} pose par {@link JwtAuthFilter}, ou {@code null} quand
+     * l'authentification est desactivee — auquel cas la faade n'applique
+     * aucun controle d'acces (mode developpement).
+     */
+    private String currentUser(HttpServletRequest request) {
+        Object attribute = request.getAttribute(JwtAuthFilter.USER_ATTRIBUTE);
+        return attribute == null ? null : attribute.toString();
     }
 
     @PreDestroy

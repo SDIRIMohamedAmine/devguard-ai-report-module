@@ -52,7 +52,7 @@ class JwtAuthFilterTest {
     }
 
     private void knownScan() {
-        when(analysisFacade.getStatus(anyString()))
+        when(analysisFacade.getStatus(anyString(), any()))
                 .thenAnswer(inv -> Optional.of(
                         new AnalysisStatusView(inv.getArgument(0), "COMPLETED", null)));
     }

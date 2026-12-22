@@ -98,7 +98,7 @@ class JwtAuthJwksTest {
     }
 
     private void knownScan() {
-        when(analysisFacade.getStatus(anyString()))
+        when(analysisFacade.getStatus(anyString(), any()))
                 .thenAnswer(inv -> Optional.of(
                         new net.devguard.analysis.service.api.dto.AnalysisStatusView(
                                 inv.getArgument(0), "COMPLETED", null)));
@@ -127,7 +127,7 @@ class JwtAuthJwksTest {
                         .header("Authorization", "Bearer " + mint(keyPair, future())))
                 .andExpect(status().isOk());
 
-        verify(analysisFacade).getStatus(KNOWN);
+        verify(analysisFacade).getStatus(KNOWN, "alice");
     }
 
     @Test

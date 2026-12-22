@@ -10,6 +10,7 @@ import net.devguard.analysis.service.api.AnalysisFacade;
 import net.devguard.analysis.service.api.dto.AnalysisStatusView;
 import net.devguard.analysis.service.api.dto.PdfDocumentView;
 import net.devguard.analysis.service.api.dto.PdfStatusView;
+import net.devguard.analysis.service.api.dto.ReportSummaryView;
 import net.devguard.analysis.service.api.dto.ReportView;
 import net.devguard.analysis.service.api.dto.ScanSummaryView;
 import net.devguard.analysis.v1.AnalysisFacadeGrpc;
@@ -191,7 +192,7 @@ class AnalysisGrpcServiceTest {
         }
 
         @Override
-        public AnalysisStatusView requestAnalysis(String scanId) {
+        public AnalysisStatusView requestAnalysis(String scanId, String userId) {
             lastRequested = scanId;
             if ("nope".equals(scanId)) {
                 throw new IllegalArgumentException("Scan introuvable : " + scanId);
@@ -207,7 +208,7 @@ class AnalysisGrpcServiceTest {
         }
 
         @Override
-        public Optional<AnalysisStatusView> getStatus(String scanId) {
+        public Optional<AnalysisStatusView> getStatus(String scanId, String userId) {
             if ("absent".equals(scanId)) {
                 return Optional.empty();
             }
@@ -215,7 +216,7 @@ class AnalysisGrpcServiceTest {
         }
 
         @Override
-        public Optional<ReportView> getReport(String scanId) {
+        public Optional<ReportView> getReport(String scanId, String userId) {
             if ("absent".equals(scanId)) {
                 return Optional.empty();
             }
@@ -238,12 +239,17 @@ class AnalysisGrpcServiceTest {
         }
 
         @Override
-        public PdfStatusView requestReportPdf(String scanId) {
+        public List<ReportSummaryView> listReports(String userId) {
+            return List.of();
+        }
+
+        @Override
+        public PdfStatusView requestReportPdf(String scanId, String userId) {
             return new PdfStatusView(scanId, "GENERATING");
         }
 
         @Override
-        public Optional<PdfDocumentView> getReportPdf(String scanId) {
+        public Optional<PdfDocumentView> getReportPdf(String scanId, String userId) {
             if ("absent".equals(scanId)) {
                 return Optional.empty();
             }

@@ -43,14 +43,14 @@ class AnalysisRestControllerTest {
     }
 
     private void knownScan() {
-        when(analysisFacade.getStatus(KNOWN))
+        when(analysisFacade.getStatus(KNOWN, null))
                 .thenReturn(Optional.of(new AnalysisStatusView(KNOWN, "COMPLETED", null)));
     }
 
     @Test
     @DisplayName("Scan inconnu → 404, aucun flux ouvert")
     void unknownScanReturns404() throws Exception {
-        when(analysisFacade.getStatus("nope")).thenReturn(Optional.empty());
+        when(analysisFacade.getStatus("nope", null)).thenReturn(Optional.empty());
 
         mockMvc.perform(post("/api/analyses/nope/chat")
                         .contentType(MediaType.APPLICATION_JSON)

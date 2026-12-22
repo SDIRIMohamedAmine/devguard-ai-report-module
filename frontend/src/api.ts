@@ -1,4 +1,10 @@
-import type { AnalysisStatusView, PdfStatusView, ReportView, ScanSummaryView } from './types'
+import type {
+  AnalysisStatusView,
+  PdfStatusView,
+  ReportSummaryView,
+  ReportView,
+  ScanSummaryView,
+} from './types'
 
 /**
  * Configuration de l'API analysis.
@@ -111,6 +117,19 @@ export async function getReport(scanId: string): Promise<ReportView | null> {
   })
   if (res.status === 404) return null
   return handle<ReportView>(res)
+}
+
+/**
+ * Historique des rapports (page « mes rapports »), du plus récent au plus ancien.
+ * 401 -> jeton à rafraîchir.
+ */
+export async function listReports(): Promise<ReportSummaryView[]> {
+  const res = await fetch(url('/api/reports'), { headers: authHeaders() })
+  if (res.status === 401) {
+    notifyUnauthorized()
+    throw new UnauthorizedError()
+  }
+  return handle<ReportSummaryView[]>(res)
 }
 
 export async function requestPdf(scanId: string): Promise<PdfStatusView> {

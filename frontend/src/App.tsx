@@ -1,5 +1,44 @@
+import { BrowserRouter, NavLink, Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
 import AiAdvisorPage from './AiAdvisorPage'
-import { IconShield } from './components/Icons'
+import ReportsListPage from './ReportsListPage'
+import { IconDoc, IconShield, IconTerminal } from './components/Icons'
+
+/**
+ * Page analyse : le scanId vient de l'URL (?scanId=…) quand le module scan
+ * y renvoie l'utilisateur après un Clair/Trivy terminé. autoLoad démarre alors
+ * la génération du rapport sans clic.
+ *
+ * Sans paramètre, AiAdvisorPage prend le relais en détectant lui-même le scan
+ * le plus récent qui n'a pas encore de rapport.
+ */
+function AnalyseRoute() {
+  const [params] = useSearchParams()
+  const scanId = (params.get('scanId') ?? '').trim()
+  // key : un changement de scanId recrée la page (état propre, pas de rapport
+  // de l'analyse précédente qui traîne).
+  return <AiAdvisorPage key={scanId} runId={scanId} autoLoad={scanId !== ''} />
+}
+
+function Nav() {
+  return (
+    <nav className="dev-nav" aria-label="Navigation module analysis">
+      <NavLink
+        to="/rapports"
+        className={({ isActive }) => `dev-nav-link${isActive ? ' is-active' : ''}`}
+      >
+        <IconDoc size={14} aria-hidden="true" />
+        Mes rapports
+      </NavLink>
+      <NavLink
+        to="/analyse"
+        className={({ isActive }) => `dev-nav-link${isActive ? ' is-active' : ''}`}
+      >
+        <IconTerminal size={14} aria-hidden="true" />
+        Analyse
+      </NavLink>
+    </nav>
+  )
+}
 
 /**
  * Coquille de développement SEULEMENT.
@@ -8,40 +47,47 @@ import { IconShield } from './components/Icons'
  */
 export default function App() {
   return (
-    <div className="dg-dev-shell">
-      <header className="dev-header">
-        <div className="dev-header-inner">
-          <div className="brand">
-            <span className="logo" aria-hidden="true">
-              <IconShield size={22} />
-            </span>
-            <span className="brand-text">
-              <span className="brand-name">DEVGUARD</span>
-              <span className="brand-sub">analyse de vulnérabilités Docker</span>
-            </span>
+    <BrowserRouter>
+      <div className="dg-dev-shell">
+        <header className="dev-header">
+          <div className="dev-header-inner">
+            <div className="brand">
+              <span className="logo" aria-hidden="true">
+                <IconShield size={22} />
+              </span>
+              <span className="brand-text">
+                <span className="brand-name">DEVGUARD</span>
+                <span className="brand-sub">analyse de vulnérabilités Docker</span>
+              </span>
+            </div>
+            <Nav />
+            <span className="dev-tag">dev — hors shell Angular</span>
           </div>
-          <span className="dev-tag">dev — hors shell Angular</span>
+        </header>
+
+        <div className="dev-main">
+          <Routes>
+            <Route path="/" element={<Navigate to="/rapports" replace />} />
+            <Route path="/rapports" element={<ReportsListPage />} />
+            <Route path="/analyse" element={<AnalyseRoute />} />
+            <Route path="*" element={<Navigate to="/rapports" replace />} />
+          </Routes>
         </div>
-      </header>
 
-      <div className="dev-main">
-        {/* Pas de runId imposé : on choisit un scan dans le sélecteur. */}
-        <AiAdvisorPage />
+        <footer className="dev-footer">
+          <span>Prototype DevGuard</span>
+          <span aria-hidden="true">·</span>
+          <span>
+            module <code>analysis</code> (Spring Boot)
+          </span>
+          <span aria-hidden="true">·</span>
+          <span>scan mock type Clair</span>
+          <span aria-hidden="true">·</span>
+          <span>
+            LLM via <strong>Spring AI</strong> + Groq Cloud
+          </span>
+        </footer>
       </div>
-
-      <footer className="dev-footer">
-        <span>Prototype DevGuard</span>
-        <span aria-hidden="true">·</span>
-        <span>
-          module <code>analysis</code> (Spring Boot)
-        </span>
-        <span aria-hidden="true">·</span>
-        <span>scan mock type Clair</span>
-        <span aria-hidden="true">·</span>
-        <span>
-          LLM via <strong>Spring AI</strong> + Groq Cloud
-        </span>
-      </footer>
-    </div>
+    </BrowserRouter>
   )
 }

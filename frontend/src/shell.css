@@ -137,3 +137,50 @@ body {
   color: #7d8b9e;
   font-weight: 600;
 }
+
+.dg-dev-shell .dev-nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dg-dev-shell .dev-nav-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: 'Fira Code', Consolas, monospace;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  text-decoration: none;
+  color: #8593a6;
+  border: 1px solid #1c2733;
+  border-radius: 999px;
+  padding: 6px 12px;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+
+.dg-dev-shell .dev-nav-link:hover {
+  color: #e6edf3;
+  border-color: #2c3b4d;
+}
+
+.dg-dev-shell .dev-nav-link.is-active {
+  color: #00ff41;
+  border-color: rgba(0, 255, 65, 0.45);
+  background: rgba(0, 255, 65, 0.08);
+}
+
+@media (max-width: 760px) {
+  .dg-dev-shell .dev-header-inner {
+    flex-wrap: wrap;
+  }
+
+  .dg-dev-shell .dev-nav {
+    order: 3;
+    width: 100%;
+  }
+}

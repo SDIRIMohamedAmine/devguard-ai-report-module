@@ -24,15 +24,24 @@ public class ScanCompletedConsumer {
     @KafkaListener(topics = "${devguard.kafka.topic.scan-completed:scan-completed}",
             groupId = "${devguard.kafka.group.analysis:analysis-group}")
     public void onScanCompleted(String payload) {
-        String scanId = extractScanId(payload);
+        String scanId = extractField(payload, "scanId");
         if (scanId == null || scanId.isBlank()) {
             log.warn("Événement scan terminé illisible : {}", payload);
             return;
         }
 
-        log.info("Événement scan terminé reçu pour scan {}", scanId);
+        // Sans utilisateur, le rapport n'appartiendrait a personne : impossible
+        // de le restreindre ensuite. Le module scan doit inclure userId.
+        String userId = extractField(payload, "userId");
+        if (userId == null || userId.isBlank()) {
+            log.error("Evenement scan terminé sans userId pour scan {} : analyse ignoree. "
+                    + "Le module scan doit inclure userId dans le payload.", scanId);
+            return;
+        }
+
+        log.info("Événement scan terminé reçu pour scan {} (user {})", scanId, userId);
         try {
-            analysisFacade.requestAnalysis(scanId);
+            analysisFacade.requestAnalysis(scanId, userId);
         } catch (Exception e) {
             // L'idempotence de la façade gère les doublons ;
             // en cas d'erreur, on logge — Kafka gérera la relance.
@@ -41,15 +50,15 @@ public class ScanCompletedConsumer {
         }
     }
 
-    private String extractScanId(String payload) {
+    private String extractField(String payload, String field) {
         if (payload == null) return null;
-        // Extraction simple du champ scanId d'un JSON
-        int idx = payload.indexOf("\"scanId\"");
+        // Extraction simple du champ d'un JSON
+        int idx = payload.indexOf("\"" + field + "\"");
         if (idx < 0) {
             // Peut-être que le payload est juste l'identifiant
-            return payload.trim();
+            return field.equals("scanId") ? payload.trim() : null;
         }
-        int colon = payload.indexOf(':', idx + 8);
+        int colon = payload.indexOf(':', idx + field.length() + 2);
         if (colon < 0) return null;
         int start = payload.indexOf('"', colon + 1);
         if (start < 0) return null;

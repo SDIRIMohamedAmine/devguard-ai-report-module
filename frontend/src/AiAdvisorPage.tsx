@@ -4,6 +4,7 @@ import {
   downloadPdf,
   getReport,
   getStatus,
+  listReports,
   listScans,
   pdfReady,
   requestAnalysis,
@@ -89,6 +90,8 @@ export default function AiAdvisorPage(props: AiAdvisorPageProps) {
   const authFailedRef = useRef(false)
   /** runId déjà auto-chargé, pour ne relancer qu'une fois par analyse. */
   const autoStartedRef = useRef<string | null>(null)
+  /** Auto-déjà tentée : on ne relance la détection qu'une fois par page. */
+  const autoDetectDoneRef = useRef(false)
 
   // Référentiel du callback : relu à chaque appel, jamais capturé en dur.
   useEffect(() => {
@@ -298,6 +301,54 @@ export default function AiAdvisorPage(props: AiAdvisorPageProps) {
     autoStartedRef.current = id
     void start(id)
   }, [autoLoad, runId, phase, status, scanId])
+
+  /**
+   * Auto-détection (repli quand l'URL ne fournit pas de scanId) : on ouvre
+   * automatiquement ce qui demande une action, dans cet ordre de priorité —
+   *   1. une analyse déjà lancée mais pas terminée (on retrouve la page),
+   *   2. un scan TERMINATED qui n'a pas encore de rapport (on le lance).
+   * Si tout est déjà analysé, le sélecteur manuel reste visible.
+   * Ne s'exécute qu'une fois : l'utilisateur reprend la main ensuite.
+   */
+  useEffect(() => {
+    if (runId) return // l'URL a la priorité
+    if (autoDetectDoneRef.current) return
+    if (scanId) return // déjà une sélection (manuelles ou héritée)
+    if (phase !== 'idle' || status !== null) return
+    if (scansLoading || scans.length === 0) return
+
+    autoDetectDoneRef.current = true
+    void (async () => {
+      let byScan = new Map<string, string>()
+      try {
+        const existing = await listReports()
+        byScan = new Map(existing.map((r) => [r.scanId, r.status]))
+      } catch {
+        // Historique inaccessible : on ne bloque pas, on se rabat sur le sélecteur.
+      }
+
+      const byDate = (a: ScanSummaryView, b: ScanSummaryView) =>
+        (b.scanDate ?? '').localeCompare(a.scanDate ?? '')
+
+      const running = scans
+        .filter((s) => {
+          const st = byScan.get(s.scanId)
+          return st === 'IN_PROGRESS' || st === 'PENDING'
+        })
+        .sort(byDate)
+
+      const fresh = scans
+        .filter((s) => s.status === 'TERMINATED' && !byScan.has(s.scanId))
+        .sort(byDate)
+
+      const target = running[0] ?? fresh[0]
+      if (!target) return // tout est analysé : le sélecteur prend le relais
+
+      resetToIdle(target.scanId)
+      autoStartedRef.current = target.scanId
+      void start(target.scanId)
+    })()
+  }, [runId, scanId, phase, status, scans, scansLoading])
 
   // Reprise après rafraîchissement du jeton : l'hôte a reçu authRequired,
   // appelé update({ authToken }) et l'analyse repart d'où elle en était.

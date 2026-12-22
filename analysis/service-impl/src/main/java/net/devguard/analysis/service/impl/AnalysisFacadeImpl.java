@@ -13,6 +13,7 @@ import net.devguard.analysis.service.api.AnalysisFacade;
 import net.devguard.analysis.service.api.dto.AnalysisStatusView;
 import net.devguard.analysis.service.api.dto.PdfDocumentView;
 import net.devguard.analysis.service.api.dto.PdfStatusView;
+import net.devguard.analysis.service.api.dto.ReportSummaryView;
 import net.devguard.analysis.service.api.dto.ReportView;
 import net.devguard.analysis.service.api.dto.ScanSummaryView;
 import org.slf4j.Logger;
@@ -62,11 +63,15 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
     }
 
     @Override
-    public AnalysisStatusView requestAnalysis(String scanId) {
+    public AnalysisStatusView requestAnalysis(String scanId, String userId) {
         // Idempotence : si déjà en cours ou terminé, ne rien faire
         Optional<ReportEntity> existing = analysisRepository.findReportByScanId(scanId);
         if (existing.isPresent()) {
             ReportEntity report = existing.get();
+            if (!canAccess(report, userId)) {
+                // 404 plutot que 403 : on ne revele pas l'existence d'autrui
+                throw new IllegalArgumentException("Scan introuvable : " + scanId);
+            }
             if (report.getStatus() != AnalysisStatus.PENDING
                     && report.getStatus() != AnalysisStatus.FAILED) {
                 return toStatusView(report);
@@ -81,6 +86,7 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
                 summary.scannerVersion(), summary.scanDate());
 
         ReportEntity report = existing.orElseGet(() -> new ReportEntity(scanId, scanRef));
+        report.assignTo(userId);
         report.markInProgress();
         analysisRepository.saveReport(report);
 
@@ -179,17 +185,20 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
     }
 
     @Override
-    public Optional<AnalysisStatusView> getStatus(String scanId) {
-        return analysisRepository.findReportByScanId(scanId).map(this::toStatusView);
+    public Optional<AnalysisStatusView> getStatus(String scanId, String userId) {
+        return analysisRepository.findReportByScanId(scanId)
+                .filter(report -> canAccess(report, userId))
+                .map(this::toStatusView);
     }
 
     @Override
-    public Optional<ReportView> getReport(String scanId) {
-        Optional<ReportEntity> reportOpt = analysisRepository.findReportByScanId(scanId);
-        if (reportOpt.isEmpty()) {
-            return Optional.empty();
-        }
-        ReportEntity report = reportOpt.get();
+    public Optional<ReportView> getReport(String scanId, String userId) {
+        return analysisRepository.findReportByScanId(scanId)
+                .filter(report -> canAccess(report, userId))
+                .map(report -> buildReportView(scanId, report));
+    }
+
+    private ReportView buildReportView(String scanId, ReportEntity report) {
         List<VulnerabilityAnalysis> analyses = analysisRepository.findAnalysesByScanId(scanId);
 
         List<ReportView.VulnerabilityView> vulnerabilities = analyses.stream()
@@ -204,19 +213,40 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
                 .toList();
 
         ScanRef ref = report.getScanRef();
-        return Optional.of(new ReportView(
+        return new ReportView(
                 report.getScanId(),
                 ref != null ? ref.getImage() : null,
                 ref != null ? ref.getScannerVersion() : null,
                 ref != null ? ref.getScanDate() : null,
                 report.getStatus().name(),
                 report.getErrorMessage(),
-                vulnerabilities));
+                vulnerabilities);
     }
 
     @Override
-    public PdfStatusView requestReportPdf(String scanId) {
-        Optional<ReportEntity> reportOpt = analysisRepository.findReportByScanId(scanId);
+    public List<ReportSummaryView> listReports(String userId) {
+        Map<String, Long> counts = analysisRepository.countAnalysesByScanId();
+        return analysisRepository.findAllReports().stream()
+                .filter(report -> canAccess(report, userId))
+                .map(report -> {
+                    ScanRef ref = report.getScanRef();
+                    return new ReportSummaryView(
+                            report.getScanId(),
+                            ref != null ? ref.getImage() : null,
+                            ref != null ? ref.getScannerVersion() : null,
+                            ref != null ? ref.getScanDate() : null,
+                            report.getStatus().name(),
+                            report.getPdfStatus().name(),
+                            report.getCreatedAt(),
+                            counts.getOrDefault(report.getScanId(), 0L));
+                })
+                .toList();
+    }
+
+    @Override
+    public PdfStatusView requestReportPdf(String scanId, String userId) {
+        Optional<ReportEntity> reportOpt = analysisRepository.findReportByScanId(scanId)
+                .filter(report -> canAccess(report, userId));
         if (reportOpt.isEmpty()) {
             return new PdfStatusView(scanId, "NOT_GENERATED");
         }
@@ -236,7 +266,9 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
 
     private void generatePdf(String scanId) {
         try {
-            ReportView view = getReport(scanId)
+            // Lecture systeme : le proprietaire est deja verifie a la demande
+            ReportView view = analysisRepository.findReportByScanId(scanId)
+                    .map(report -> buildReportView(scanId, report))
                     .orElseThrow(() -> new IllegalArgumentException("Rapport introuvable"));
 
             List<ReportRenderer.VulnerabilityRow> rows = view.vulnerabilities().stream()
@@ -274,8 +306,9 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
     }
 
     @Override
-    public Optional<PdfDocumentView> getReportPdf(String scanId) {
+    public Optional<PdfDocumentView> getReportPdf(String scanId, String userId) {
         return analysisRepository.findReportByScanId(scanId)
+                .filter(report -> canAccess(report, userId))
                 .filter(r -> r.getPdfStatus() == net.devguard.analysis.infra.enums.PdfStatus.READY)
                 .flatMap(r -> {
                     try {
@@ -286,6 +319,17 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
                         return Optional.empty();
                     }
                 });
+    }
+
+    /**
+     * Droit d'acces a un rapport : sans identite appelante (filtre JWT
+     * desactive, canal gRPC interne) il n'y a rien a verifier ; sinon
+     * seuls les rapports dont le proprietaire est exactement l'appelant
+     * passent. Un rapport sans proprietaire n'est donc lisible par personne
+     * des que l'authentification est activee.
+     */
+    private boolean canAccess(ReportEntity report, String userId) {
+        return userId == null || userId.equals(report.getUserId());
     }
 
     private AnalysisStatusView toStatusView(ReportEntity report) {

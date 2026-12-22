@@ -42,3 +42,19 @@ export interface ScanSummaryView {
   scanDate: string | null
   status: string
 }
+
+/**
+ * Entrée de GET /api/reports — page « mes rapports ».
+ * Volontairement plus légère que ReportView : pas de liste de vulnérabilités,
+ * juste de quoi retrouver un scan et ouvrir son rapport.
+ */
+export interface ReportSummaryView {
+  scanId: string
+  image: string | null
+  scannerVersion: string | null
+  scanDate: string | null
+  status: string
+  pdfStatus: string
+  createdAt: string
+  vulnerabilityCount: number
+}

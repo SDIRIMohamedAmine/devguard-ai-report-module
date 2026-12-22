@@ -47,7 +47,7 @@ public class AnalysisGrpcService extends AnalysisFacadeGrpc.AnalysisFacadeImplBa
     public void requestAnalysis(RequestAnalysisRequest request,
                                 StreamObserver<AnalysisStatus> observer) {
         try {
-            observer.onNext(toStatus(facade.requestAnalysis(request.getScanId())));
+            observer.onNext(toStatus(facade.requestAnalysis(request.getScanId(), null)));
             observer.onCompleted();
         } catch (Exception e) {
             observer.onError(toError(e));
@@ -57,7 +57,7 @@ public class AnalysisGrpcService extends AnalysisFacadeGrpc.AnalysisFacadeImplBa
     @Override
     public void getStatus(GetStatusRequest request, StreamObserver<AnalysisStatus> observer) {
         try {
-            facade.getStatus(request.getScanId())
+            facade.getStatus(request.getScanId(), null)
                     .ifPresentOrElse(
                             status -> {
                                 observer.onNext(toStatus(status));
@@ -72,7 +72,7 @@ public class AnalysisGrpcService extends AnalysisFacadeGrpc.AnalysisFacadeImplBa
     @Override
     public void getReport(GetReportRequest request, StreamObserver<Report> observer) {
         try {
-            facade.getReport(request.getScanId())
+            facade.getReport(request.getScanId(), null)
                     .ifPresentOrElse(
                             report -> {
                                 observer.onNext(toReport(report));
@@ -88,7 +88,7 @@ public class AnalysisGrpcService extends AnalysisFacadeGrpc.AnalysisFacadeImplBa
     public void requestReportPdf(RequestPdfRequest request,
                                  StreamObserver<PdfStatus> observer) {
         try {
-            PdfStatusView view = facade.requestReportPdf(request.getScanId());
+            PdfStatusView view = facade.requestReportPdf(request.getScanId(), null);
             observer.onNext(PdfStatus.newBuilder()
                     .setScanId(view.scanId())
                     .setPdfStatus(view.pdfStatus())
@@ -102,7 +102,7 @@ public class AnalysisGrpcService extends AnalysisFacadeGrpc.AnalysisFacadeImplBa
     @Override
     public void getReportPdf(RequestPdfRequest request, StreamObserver<PdfDocument> observer) {
         try {
-            facade.getReportPdf(request.getScanId())
+            facade.getReportPdf(request.getScanId(), null)
                     .ifPresentOrElse(
                             document -> {
                                 observer.onNext(PdfDocument.newBuilder()

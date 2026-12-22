@@ -14,6 +14,14 @@ public class ReportEntity {
     @Column(name = "scan_id")
     private String scanId;
 
+    /**
+     * Proprietaire du rapport : claim {@code sub} du JWT qui a declenche
+     * l'analyse, ou {@code userId} du message Kafka. {@code null} = rapport
+     * sans identite connue (donnee anterieure au controle d'acces).
+     */
+    @Column(name = "user_id")
+    private String userId;
+
     @Embedded
     private ScanRef scanRef;
 
@@ -48,6 +56,13 @@ public class ReportEntity {
     public void markInProgress() {
         this.status = AnalysisStatus.IN_PROGRESS;
         touch();
+    }
+
+    /** Fixe le proprietaire a la creation ; un rapport deja attribue ne change pas de main. */
+    public void assignTo(String userId) {
+        if (this.userId == null) {
+            this.userId = userId;
+        }
     }
 
     public void markCompleted() {
@@ -89,6 +104,10 @@ public class ReportEntity {
 
     public String getScanId() {
         return scanId;
+    }
+
+    public String getUserId() {
+        return userId;
     }
 
     public ScanRef getScanRef() {
