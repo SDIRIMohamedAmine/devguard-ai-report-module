@@ -76,7 +76,7 @@ class GrpcScanFacadeTest {
     @Test
     @DisplayName("summary proto -> record du port, champs dans l'ordre")
     void summaryIsTranslated() {
-        ScanFacadePort.ScanSummary summary = facade.getScanSummary("scan-007").orElseThrow();
+        ScanFacadePort.ScanSummary summary = facade.getScanSummary("scan-007", "user-1").orElseThrow();
 
         assertEquals("scan-007", summary.scanId());
         assertEquals("nginx:1.24", summary.image());
@@ -88,7 +88,7 @@ class GrpcScanFacadeTest {
     @Test
     @DisplayName("champs proto absents -> null dans le record (pas de chaîne vide)")
     void absentProtoFieldsBecomeNulls() {
-        List<ScanFacadePort.FindingDto> findings = facade.getFindings("scan-001");
+        List<ScanFacadePort.FindingDto> findings = facade.getFindings("scan-001", "user-1");
 
         assertEquals(2, findings.size());
 
@@ -111,8 +111,8 @@ class GrpcScanFacadeTest {
     void notFoundIsTranslatedAsEmpty() {
         notFound = true;
 
-        assertTrue(facade.getScanSummary("scan-404").isEmpty());
-        assertEquals(List.of(), facade.getFindings("scan-404"));
+        assertTrue(facade.getScanSummary("scan-404", "user-1").isEmpty());
+        assertEquals(List.of(), facade.getFindings("scan-404", "user-1"));
     }
 
     @Test
@@ -121,7 +121,7 @@ class GrpcScanFacadeTest {
         // Canal fermé : le client reçoit UNAVAILABLE.
         channel.shutdownNow();
 
-        assertThrows(IllegalStateException.class, () -> facade.getScanSummary("scan-007"));
+        assertThrows(IllegalStateException.class, () -> facade.getScanSummary("scan-007", "user-1"));
     }
 
     /** Serveur factice en pur proto (aucun type du domaine). */

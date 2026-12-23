@@ -79,7 +79,7 @@ class AnalysisFacadeImplTest {
     @Test
     @DisplayName("scan inconnu → IllegalArgumentException")
     void unknownScan() {
-        when(scanFacade.getScanSummary("nope")).thenReturn(Optional.empty());
+        when(scanFacade.getScanSummary(eq("nope"), any())).thenReturn(Optional.empty());
 
         assertThrows(IllegalArgumentException.class, () -> facade.requestAnalysis("nope", null));
     }
@@ -87,7 +87,7 @@ class AnalysisFacadeImplTest {
     @Test
     @DisplayName("aucun finding → rapport FAILED « Aucun finding reçu »")
     void noFindings() {
-        when(scanFacade.getFindings(SCAN_ID)).thenReturn(List.of());
+        when(scanFacade.getFindings(eq(SCAN_ID), any())).thenReturn(List.of());
         ReportEntity report = existingReport(AnalysisStatus.PENDING);
         when(analysisRepository.findReportByScanId(SCAN_ID)).thenReturn(Optional.of(report));
 
@@ -103,7 +103,7 @@ class AnalysisFacadeImplTest {
     @Test
     @DisplayName("findings dupliqués (même CVE + paquet) → une seule analyse")
     void deduplicatesFindings() {
-        when(scanFacade.getFindings(SCAN_ID)).thenReturn(List.of(
+        when(scanFacade.getFindings(eq(SCAN_ID), any())).thenReturn(List.of(
                 finding("CVE-2024-0001", "nginx", "HIGH"),
                 finding("CVE-2024-0001", "nginx", "HIGH"),   // doublon exact
                 finding("CVE-2024-0002", "openssl", "CRITICAL")));
@@ -121,7 +121,7 @@ class AnalysisFacadeImplTest {
     @Test
     @DisplayName("même CVE mais paquet différent → deux analyses distinctes")
     void sameCveDifferentPackage() {
-        when(scanFacade.getFindings(SCAN_ID)).thenReturn(List.of(
+        when(scanFacade.getFindings(eq(SCAN_ID), any())).thenReturn(List.of(
                 finding("CVE-2024-0001", "nginx", "HIGH"),
                 finding("CVE-2024-0001", "curl", "HIGH")));
         ReportEntity report = existingReport(AnalysisStatus.PENDING);
@@ -139,7 +139,7 @@ class AnalysisFacadeImplTest {
     @Test
     @DisplayName("toutes les analyses réussissent → COMPLETED")
     void allSuccessCompleted() {
-        when(scanFacade.getFindings(SCAN_ID)).thenReturn(List.of(
+        when(scanFacade.getFindings(eq(SCAN_ID), any())).thenReturn(List.of(
                 finding("CVE-2024-0001", "nginx", "HIGH"),
                 finding("CVE-2024-0002", "openssl", "CRITICAL")));
         ReportEntity report = existingReport(AnalysisStatus.PENDING);
@@ -157,7 +157,7 @@ class AnalysisFacadeImplTest {
     @Test
     @DisplayName("un échec parmi plusieurs → PARTIAL (IA-15)")
     void partialWhenOneFails() {
-        when(scanFacade.getFindings(SCAN_ID)).thenReturn(List.of(
+        when(scanFacade.getFindings(eq(SCAN_ID), any())).thenReturn(List.of(
                 finding("CVE-2024-0001", "nginx", "HIGH"),
                 finding("CVE-2024-0002", "openssl", "HIGH")));
         ReportEntity report = existingReport(AnalysisStatus.PENDING);
@@ -179,7 +179,7 @@ class AnalysisFacadeImplTest {
     @Test
     @DisplayName("toutes les analyses échouent → FAILED « Aucune analyse IA »")
     void allFailFailed() {
-        when(scanFacade.getFindings(SCAN_ID)).thenReturn(List.of(
+        when(scanFacade.getFindings(eq(SCAN_ID), any())).thenReturn(List.of(
                 finding("CVE-2024-0001", "nginx", "HIGH")));
         ReportEntity report = existingReport(AnalysisStatus.PENDING);
         when(analysisRepository.findReportByScanId(SCAN_ID)).thenReturn(Optional.of(report));
@@ -207,7 +207,7 @@ class AnalysisFacadeImplTest {
         AnalysisStatusView view = facade.requestAnalysis(SCAN_ID, null);
 
         assertEquals("COMPLETED", view.status());
-        verify(scanFacade, never()).getScanSummary(any());
+        verify(scanFacade, never()).getScanSummary(any(), any());
         verify(ragOrchestrator, never()).analyzeFinding(any(), any());
     }
 
@@ -216,11 +216,11 @@ class AnalysisFacadeImplTest {
     void failedCanBeRetried() {
         ReportEntity failed = existingReport(AnalysisStatus.FAILED);
         when(analysisRepository.findReportByScanId(SCAN_ID)).thenReturn(Optional.of(failed));
-        when(scanFacade.getScanSummary(SCAN_ID)).thenReturn(Optional.of(summary()));
+        when(scanFacade.getScanSummary(eq(SCAN_ID), any())).thenReturn(Optional.of(summary()));
         // Consommés par la tâche asynchrone, qui peut encore tourner (ou non)
         // quand le test se termine : stubs lenients pour que la strictness de
         // Mockito ne dépende pas de l'ordonnancement du pool de workers.
-        lenient().when(scanFacade.getFindings(SCAN_ID)).thenReturn(List.of(
+        lenient().when(scanFacade.getFindings(eq(SCAN_ID), any())).thenReturn(List.of(
                 finding("CVE-2024-0001", "nginx", "HIGH")));
         lenient().when(ragOrchestrator.analyzeFinding(eq(SCAN_ID), any()))
                 .thenReturn(successResult());
@@ -229,7 +229,7 @@ class AnalysisFacadeImplTest {
 
         // La vue est figée avant le lancement asynchrone : déterministe.
         assertEquals("IN_PROGRESS", view.status());
-        verify(scanFacade).getScanSummary(SCAN_ID);
+        verify(scanFacade).getScanSummary(eq(SCAN_ID), any());
         // Au minimum le save synchrone de requestAnalysis
         verify(analysisRepository, atLeastOnce()).saveReport(failed);
     }
@@ -256,16 +256,17 @@ class AnalysisFacadeImplTest {
     }
 
     @Test
-    @DisplayName("listScans : catalogue miroir du module scan (sélecteur)")
+    @DisplayName("listScans : catalogue miroir du module scan, restreint à l'utilisateur")
     void listScansMirrorsPortCatalog() {
-        when(scanFacade.listScans()).thenReturn(List.of(
+        when(scanFacade.listScans("user-42")).thenReturn(List.of(
                 new ScanFacadePort.ScanSummary("scan-010", "alpine:3.20", "Trivy 0.76.2",
                         "2026-11-27T20:06:57Z", "TERMINATED"),
                 new ScanFacadePort.ScanSummary("scan-011", "alpine:3.20", null,
                         "2026-11-27T20:06:57Z", "FAILED")));
 
-        var catalog = facade.listScans();
+        var catalog = facade.listScans("user-42");
 
+        verify(scanFacade).listScans("user-42");
         assertEquals(2, catalog.size());
         assertEquals("scan-010", catalog.get(0).scanId());
         assertEquals("alpine:3.20", catalog.get(0).image());
@@ -336,7 +337,7 @@ class AnalysisFacadeImplTest {
 
         assertThrows(IllegalArgumentException.class,
                 () -> facade.requestAnalysis(SCAN_ID, "bob"));
-        verify(scanFacade, never()).getScanSummary(any());
+        verify(scanFacade, never()).getScanSummary(any(), any());
     }
 
     @Test
@@ -345,8 +346,8 @@ class AnalysisFacadeImplTest {
         ReportEntity failed = ownedReport("alice");
         failed.markFailed("ancien échec");
         when(analysisRepository.findReportByScanId(SCAN_ID)).thenReturn(Optional.of(failed));
-        when(scanFacade.getScanSummary(SCAN_ID)).thenReturn(Optional.of(summary()));
-        lenient().when(scanFacade.getFindings(SCAN_ID)).thenReturn(List.of(
+        when(scanFacade.getScanSummary(eq(SCAN_ID), any())).thenReturn(Optional.of(summary()));
+        lenient().when(scanFacade.getFindings(eq(SCAN_ID), any())).thenReturn(List.of(
                 finding("CVE-2024-0001", "nginx", "HIGH")));
         lenient().when(ragOrchestrator.analyzeFinding(eq(SCAN_ID), any()))
                 .thenReturn(successResult());

@@ -215,7 +215,8 @@ Here is each submodule, **why it exists as its own folder** (Maven module = a ph
 
 | File | Why it's here |
 |---|---|
-| `AnalysisRestController.java` | The 5 REST endpoints (`POST/GET /api/analyses/{scanId}`, `GET /api/reports/{scanId}`, `POST/GET /api/reports/{scanId}/pdf`). Thin: delegates to the facade, maps exceptions → 404/202. |
+| `AnalysisRestController.java` | The user-facing REST endpoints (`POST/GET /api/analyses/{scanId}`, `GET /api/reports/{scanId}`, `POST/GET /api/reports/{scanId}/pdf`, `GET /api/scans`). Thin: delegates to the facade, maps exceptions → 404/202. Every request carries the JWT subject into `requestAnalysis`/`listScans`. |
+| `ScanNotificationController.java` | `POST /api/analysis/scan-completed` — server-to-server notification from Module D. Exempted from the JWT filter, authenticated by `X-Scanner-Token` compared to `devguard.scan.token` (fail closed), `userId` from the body with `X-User-Id` as fallback. 202 once the report is stored; idempotent, so it can coexist with the legacy Kafka consumer. |
 | `CorsConfig.java` | CORS policy for the Vite dev frontend. |
 
 **Why:** the web layer only knows `service-api` (ArchUnit rule). Servlets/Spring Web are confined here. REST and gRPC are interchangeable exposures over the same facade.
@@ -224,7 +225,7 @@ Here is each submodule, **why it exists as its own folder** (Maven module = a ph
 
 | File | Why it's here |
 |---|---|
-| `ScanCompletedConsumer.java` | `@KafkaListener` on `scan-completed`: extracts `scanId` from the payload and calls `AnalysisFacade.requestAnalysis(scanId)`. Errors are rethrown so Kafka handles redelivery; idempotency of the facade makes redelivery safe. |
+| `ScanCompletedConsumer.java` | **Legacy channel.** `@KafkaListener` on `scan-completed`: extracts `scanId`/`userId` from the payload and calls `AnalysisFacade.requestAnalysis(scanId, userId)`. Errors are rethrown so Kafka handles redelivery; idempotency of the facade makes redelivery safe. Kept because the cahier des charges mandates it (IA-1) — Module D now also calls `POST /api/analysis/scan-completed`, and the two channels are safe together. |
 
 **Why it exists (and not in `dal-messaging`):** a consumer *starts business logic*, so it must call the facade — only `ws-*` and `service-impl` may do that. This is the spec's deliberate deviation from the white paper (documented in section 6.3 of the cahier des charges).
 

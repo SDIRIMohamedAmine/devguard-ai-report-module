@@ -69,17 +69,17 @@ public class ScanFacadeConfig {
     private static ScanFacadePort emptyStub() {
         return new ScanFacadePort() {
             @Override
-            public Optional<ScanSummary> getScanSummary(String scanId) {
+            public Optional<ScanSummary> getScanSummary(String scanId, String userId) {
                 return Optional.empty();
             }
 
             @Override
-            public List<FindingDto> getFindings(String scanId) {
+            public List<FindingDto> getFindings(String scanId, String userId) {
                 return List.of();
             }
 
             @Override
-            public List<ScanSummary> listScans() {
+            public List<ScanSummary> listScans(String userId) {
                 return List.of();
             }
         };

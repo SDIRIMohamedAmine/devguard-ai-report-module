@@ -82,7 +82,7 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
             }
 
             // Créer/mettre à jour le rapport
-            ScanFacadePort.ScanSummary summary = scanFacade.getScanSummary(scanId)
+            ScanFacadePort.ScanSummary summary = scanFacade.getScanSummary(scanId, userId)
                     .orElseThrow(() -> new IllegalArgumentException("Scan introuvable : " + scanId));
 
             ScanRef scanRef = new ScanRef(summary.image(),
@@ -107,8 +107,8 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
     }
 
     @Override
-    public List<ScanSummaryView> listScans() {
-        return scanFacade.listScans().stream()
+    public List<ScanSummaryView> listScans(String userId) {
+        return scanFacade.listScans(userId).stream()
                 .map(summary -> new ScanSummaryView(
                         summary.scanId(), summary.image(), summary.scannerVersion(),
                         summary.scanDate(), summary.status()))
@@ -119,8 +119,12 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
     void processAnalysis(String scanId) {
         MDC.put("scanId", scanId);
         try {
-            // Lire les findings via la façade du module scan
-            List<ScanFacadePort.FindingDto> findings = scanFacade.getFindings(scanId);
+            // Lire les findings via la façade du module scan, au nom du
+            // propriétaire du rapport : le module scan n'expose que ses scans.
+            String owner = analysisRepository.findReportByScanId(scanId)
+                    .map(ReportEntity::getUserId)
+                    .orElse(null);
+            List<ScanFacadePort.FindingDto> findings = scanFacade.getFindings(scanId, owner);
             if (findings.isEmpty()) {
                 ReportEntity report = analysisRepository.findReportByScanId(scanId)
                         .orElseThrow();

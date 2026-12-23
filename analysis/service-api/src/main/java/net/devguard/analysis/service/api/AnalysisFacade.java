@@ -33,9 +33,11 @@ public interface AnalysisFacade {
     /**
      * Catalogue des scans connus du module scan : alimente le sélecteur de
      * l'interface (choix au lieu d'un identifiant tapé).
-     * Module scan injoignable ou jeton refusé -> IllegalStateException.
+     * Module injoignable ou jeton refusé -&gt; IllegalStateException.
+     * Restreint aux scans de {@code userId} : sans utilisateur, la liste est
+     * vide, le module scan ne servant que les scans de leur propriétaire.
      */
-    List<ScanSummaryView> listScans();
+    List<ScanSummaryView> listScans(String userId);
 
     /** Lecture synchrone de l'état en base. */
     Optional<AnalysisStatusView> getStatus(String scanId, String userId);

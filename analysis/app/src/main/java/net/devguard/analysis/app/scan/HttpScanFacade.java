@@ -5,6 +5,7 @@ import io.github.resilience4j.retry.annotation.Retry;
 import net.devguard.analysis.service.impl.ScanFacadePort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
@@ -28,6 +29,11 @@ import java.util.Optional;
  * requête lorsque {@code devguard.scan.token} est renseigné. Sans jeton, le
  * module scan répond 401 ({@code Missing or invalid X-Scanner-Token header}).
  *
+ * Identification : l'en-tête {@code X-User-Id} est posé à chaque requête avec
+ * l'utilisateur demandé. Le module scan ne renvoie que les scans de cet
+ * utilisateur ; sans l'en-tête, les listes sont vides et les lectures
+ * répondent 404. Il n'est jamais pris de la requête navigateur.
+ *
  * Règles :
  *   - 404 = scan inconnu -> Optional.empty() / liste vide
  *   - 401 -> IllegalStateException avec consigne sur devguard.scan.token
@@ -37,6 +43,7 @@ import java.util.Optional;
 public class HttpScanFacade implements ScanFacadePort {
 
     static final String SCANNER_TOKEN_HEADER = "X-Scanner-Token";
+    static final String USER_HEADER = "X-User-Id";
 
     private static final Logger log = LoggerFactory.getLogger(HttpScanFacade.class);
 
@@ -73,10 +80,11 @@ public class HttpScanFacade implements ScanFacadePort {
     @Override
     @CircuitBreaker(name = "scanService")
     @Retry(name = "scanService")
-    public Optional<ScanSummary> getScanSummary(String scanId) {
+    public Optional<ScanSummary> getScanSummary(String scanId, String userId) {
         try {
             ScanSummary summary = restClient.get()
                     .uri(contractUri(scanId, "summary"))
+                    .headers(h -> applyUser(h, userId))
                     .retrieve()
                     .body(ScanSummary.class);
             return Optional.ofNullable(summary);
@@ -94,10 +102,11 @@ public class HttpScanFacade implements ScanFacadePort {
     @Override
     @CircuitBreaker(name = "scanService")
     @Retry(name = "scanService")
-    public List<FindingDto> getFindings(String scanId) {
+    public List<FindingDto> getFindings(String scanId, String userId) {
         try {
             FindingDto[] findings = restClient.get()
                     .uri(contractUri(scanId, "findings"))
+                    .headers(h -> applyUser(h, userId))
                     .retrieve()
                     .body(FindingDto[].class);
             return findings == null ? List.of() : Arrays.asList(findings);
@@ -115,10 +124,11 @@ public class HttpScanFacade implements ScanFacadePort {
     @Override
     @CircuitBreaker(name = "scanService")
     @Retry(name = "scanService")
-    public List<ScanSummary> listScans() {
+    public List<ScanSummary> listScans(String userId) {
         try {
             ScanSummary[] scans = restClient.get()
                     .uri(catalogUri())
+                    .headers(h -> applyUser(h, userId))
                     .retrieve()
                     .body(ScanSummary[].class);
             return scans == null ? List.of() : Arrays.asList(scans);
@@ -151,6 +161,17 @@ public class HttpScanFacade implements ScanFacadePort {
                 .build()
                 .encode()
                 .toUri();
+    }
+
+    /**
+     * Pose {@code X-User-Id} sur la requête. Sans utilisateur, l'en-tête n'est
+     * pas envoyé : le module scan répond alors 404 / liste vide, ce qui est le
+     * comportement attendu quand aucun jeton n'est disponible.
+     */
+    private static void applyUser(HttpHeaders headers, String userId) {
+        if (userId != null && !userId.isBlank()) {
+            headers.set(USER_HEADER, userId.trim());
+        }
     }
 
     private static boolean isNotFound(RestClientResponseException e) {

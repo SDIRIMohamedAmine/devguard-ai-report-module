@@ -57,8 +57,8 @@ class ScanFacadeConfigTest {
     void emptyStubWhenNothingConfigured() {
         ScanFacadePort port = config.scanFacadePort("", "", "", 1000, environment());
 
-        assertTrue(port.getScanSummary("scan-001").isEmpty());
-        assertEquals(List.of(), port.getFindings("scan-001"));
+        assertTrue(port.getScanSummary("scan-001", "user-1").isEmpty());
+        assertEquals(List.of(), port.getFindings("scan-001", "user-1"));
     }
 
     @Test

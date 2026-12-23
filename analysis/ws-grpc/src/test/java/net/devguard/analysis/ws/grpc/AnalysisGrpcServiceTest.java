@@ -201,7 +201,7 @@ class AnalysisGrpcServiceTest {
         }
 
         @Override
-        public List<ScanSummaryView> listScans() {
+        public List<ScanSummaryView> listScans(String userId) {
             return List.of(new ScanSummaryView(
                     "scan-007", "billing-api:1.4", "Trivy 0.76.2",
                     "2026-11-27T18:57:18Z", "TERMINATED"));

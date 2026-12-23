@@ -85,11 +85,38 @@ Payload attendu (JSON) :
 
 | Méthode | Chemin | Codes | Corps |
 |---|---|---|---|
-| `POST` | `/api/analyses/{scanId}` | **202** · 404 | déclenche l'analyse → `AnalysisStatusView` |
-| `GET` | `/api/analyses/{scanId}` | 200 · 404 | `AnalysisStatusView` |
-| `GET` | `/api/reports/{scanId}` | 200 · 404 | `ReportView` |
-| `POST` | `/api/reports/{scanId}/pdf` | **202** · 404 | demande de génération PDF → `PdfStatusView` |
-| `GET` | `/api/reports/{scanId}/pdf` | 200 · 404 | `application/pdf` (`Content-Disposition: attachment`) |
+| `POST` | `/api/analyses/{scanId}` | **202** · 401 · 404 | déclenche l'analyse → `AnalysisStatusView` |
+| `GET` | `/api/analyses/{scanId}` | 200 · 401 · 404 | `AnalysisStatusView` |
+| `GET` | `/api/reports/{scanId}` | 200 · 401 · 404 | `ReportView` |
+| `POST` | `/api/reports/{scanId}/pdf` | **202** · 401 · 404 | demande de génération PDF → `PdfStatusView` |
+| `GET` | `/api/reports/{scanId}/pdf` | 200 · 401 · 404 | `application/pdf` (`Content-Disposition: attachment`) |
+| `GET` | `/api/scans` | 200 · 503 | catalogue des scans de l'utilisateur → `ScanSummaryView[]` |
+| `POST` | `/api/analysis/scan-completed` | **202** · 400 · 401 · 404 · 503 | notification « scan terminé » du module scan (serveur → serveur) |
+
+**Authentification.** Toutes les routes `GET`/`POST` utilisateur exigent
+`Authorization: Bearer <JWT>` (401 sinon). La seule exception est
+`POST /api/analysis/scan-completed`, appelée par le module scan : elle est
+authentifiée par l'en-tête `X-Scanner-Token` (comparé à `devguard.scan.token`,
+refus si non configuré) et reçoit soit le corps `userId`, soit l'en-tête
+`X-User-Id`. `GET /api/scans` transmet `X-User-Id` au module scan : ce
+dernier ne renvoie que les scans de cet utilisateur.
+
+**Notification de scan terminé (module scan → module analysis).**
+
+```jsonc
+// POST /api/analysis/scan-completed   Headers: X-Scanner-Token, X-User-Id (repli)
+{ "scanId": "scan-007", "userId": "42", "image": "nginx:1.24",
+  "scannerVersion": "Trivy 0.76.2", "completedAt": "2026-11-27T18:57:18Z",
+  "totalFindings": 7, "severityCounts": { "CRITICAL": 1, "HIGH": 3 } }
+// 202 → { "scanId": "scan-007", "status": "ACCEPTED" }
+// 401 → { "error": "Missing or invalid X-Scanner-Token header" }
+// 404 → scan inconnu ou appartenant à un autre utilisateur (à rejouer)
+```
+
+Le rapport est enregistré **avant** la réponse `202` ; l'analyse suit en
+arrière-plan. Un envoi répété est idempotent (aucune seconde analyse), ce qui
+permet la coexistence avec le consommateur Kafka legacy
+(`devguard.scan.outcomes`).
 
 #### DTO (records `service-api`)
 

@@ -10,16 +10,25 @@ import java.util.Optional;
  */
 public interface ScanFacadePort {
 
-    Optional<ScanSummary> getScanSummary(String scanId);
+    /**
+     * @param userId propriétaire du scan, transmis comme en-tête
+     *               {@code X-User-Id}. Le module scan ne renvoie que les scans
+     *               de cet utilisateur : sans en-tête la lecture répond 404.
+     *               {@code null} = aucun contexte utilisateur (filtre JWT
+     *               désactivé) et donc aucun résultat lisible.
+     */
+    Optional<ScanSummary> getScanSummary(String scanId, String userId);
 
-    List<FindingDto> getFindings(String scanId);
+    /** Même règle d'identification que {@link #getScanSummary}. */
+    List<FindingDto> getFindings(String scanId, String userId);
 
     /**
      * Catalogue des scans connus du module scan : alimente le sélecteur de
-     * l'interface au lieu d'un identifiant tapé à la main.
-     * Module injoignable -> IllegalStateException ; aucun scan -> liste vide.
+     * l'interface (choix au lieu d'un identifiant tapé).
+     * Module injoignable ou jeton refusé -&gt; IllegalStateException.
+     * Restreint aux scans de {@code userId} (liste vide sans utilisateur).
      */
-    List<ScanSummary> listScans();
+    List<ScanSummary> listScans(String userId);
 
     record ScanSummary(
             String scanId,

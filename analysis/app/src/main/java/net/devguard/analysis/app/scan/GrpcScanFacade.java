@@ -45,17 +45,23 @@ public class GrpcScanFacade implements ScanFacadePort, AutoCloseable {
         log.info("[scan] façade gRPC du module scan : {}", client.target());
     }
 
+    /**
+     * Le contrat proto du module scan n'expose pas encore d'en-tête
+     * {@code X-User-Id} : tant que le module D n'expose pas de gRPC, le
+     * transport HTTP ({@link HttpScanFacade}) est celui qui porte
+     * l'identification. {@code userId} est donc ignoré ici.
+     */
     @Override
     @CircuitBreaker(name = "scanService")
     @Retry(name = "scanService")
-    public Optional<ScanSummary> getScanSummary(String scanId) {
+    public Optional<ScanSummary> getScanSummary(String scanId, String userId) {
         return client.getScanSummary(scanId).map(GrpcScanFacade::toSummary);
     }
 
     @Override
     @CircuitBreaker(name = "scanService")
     @Retry(name = "scanService")
-    public List<FindingDto> getFindings(String scanId) {
+    public List<FindingDto> getFindings(String scanId, String userId) {
         return client.getFindings(scanId).stream()
                 .map(GrpcScanFacade::toFinding)
                 .toList();
@@ -67,7 +73,7 @@ public class GrpcScanFacade implements ScanFacadePort, AutoCloseable {
      * affiche alors « aucun scan » et reste saisissable à la main.
      */
     @Override
-    public List<ScanSummary> listScans() {
+    public List<ScanSummary> listScans(String userId) {
         log.debug("[scan] pas de rpc ListScans dans le contrat proto : catalogue vide");
         return List.of();
     }

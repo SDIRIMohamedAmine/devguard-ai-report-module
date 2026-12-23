@@ -85,6 +85,10 @@ class HttpScanFacadeTest {
     private static String baseUrl;
     private static volatile String lastPath;
     private static volatile String lastScannerToken;
+    private static volatile String lastUserId;
+
+    /** Utilisateur transmis comme X-User-Id (le module D filtre dessus). */
+    private static final String USER_ID = "user-42";
 
     /** Catalogue renvoye par GET {base}/contract/scans (payload reel du Module D). */
     private static final String CATALOG_JSON = """
@@ -115,6 +119,7 @@ class HttpScanFacadeTest {
         String path = exchange.getRequestURI().getPath();
         lastPath = path;
         lastScannerToken = exchange.getRequestHeaders().getFirst("X-Scanner-Token");
+        lastUserId = exchange.getRequestHeaders().getFirst("X-User-Id");
         if (path.endsWith("/contract/scans")) {
             // Catalogue : 401 si le jeton est connu mais invalide.
             if ("mauvais-jeton".equals(lastScannerToken)) {
@@ -155,7 +160,7 @@ class HttpScanFacadeTest {
     void summaryParsesContractPayload() {
         HttpScanFacade facade = new HttpScanFacade(baseUrl);
 
-        ScanSummary summary = facade.getScanSummary("scan-007").orElseThrow();
+        ScanSummary summary = facade.getScanSummary("scan-007", USER_ID).orElseThrow();
 
         assertEquals("scan-007", summary.scanId());
         assertEquals("billing-api:1.4", summary.image());
@@ -171,7 +176,7 @@ class HttpScanFacadeTest {
     void findingsParsesContractPayload() {
         HttpScanFacade facade = new HttpScanFacade(baseUrl);
 
-        List<FindingDto> findings = facade.getFindings("scan-007");
+        List<FindingDto> findings = facade.getFindings("scan-007", USER_ID);
 
         assertEquals(2, findings.size());
         FindingDto first = findings.get(0);
@@ -194,7 +199,7 @@ class HttpScanFacadeTest {
     void realModuleDPayloadIsParsed() {
         HttpScanFacade facade = new HttpScanFacade(baseUrl, "jeton-reel");
 
-        ScanSummary summary = facade.getScanSummary("scan-reel").orElseThrow();
+        ScanSummary summary = facade.getScanSummary("scan-reel", USER_ID).orElseThrow();
         assertEquals("scan-001", summary.scanId());
         assertEquals("nginx:1.24", summary.image());
         assertEquals("DevGuard Stub 1.0", summary.scannerVersion());
@@ -202,7 +207,7 @@ class HttpScanFacadeTest {
         assertEquals("TERMINATED", summary.status());
         assertEquals("/api/contract/scans/scan-reel/summary", lastPath);
 
-        List<FindingDto> findings = facade.getFindings("scan-reel");
+        List<FindingDto> findings = facade.getFindings("scan-reel", USER_ID);
         assertEquals(2, findings.size());
         assertEquals("CVE-2024-8416", findings.get(0).cveId());
         assertEquals("openssl", findings.get(0).packageName());
@@ -224,7 +229,7 @@ class HttpScanFacadeTest {
     void scanWithoutVulnerabilitiesGivesEmptyList() {
         HttpScanFacade facade = new HttpScanFacade(baseUrl, "jeton-reel");
 
-        assertEquals(List.of(), facade.getFindings("scan-vide"),
+        assertEquals(List.of(), facade.getFindings("scan-vide", USER_ID),
                 "le Module D repond [] pour un scan sans CVE, jamais un 404");
     }
 
@@ -233,7 +238,7 @@ class HttpScanFacadeTest {
     void summaryNotFoundIsEmpty() {
         HttpScanFacade facade = new HttpScanFacade(baseUrl);
 
-        assertTrue(facade.getScanSummary("scan-404").isEmpty());
+        assertTrue(facade.getScanSummary("scan-404", USER_ID).isEmpty());
     }
 
     @Test
@@ -241,7 +246,7 @@ class HttpScanFacadeTest {
     void findingsNotFoundIsEmptyList() {
         HttpScanFacade facade = new HttpScanFacade(baseUrl);
 
-        assertEquals(List.of(), facade.getFindings("scan-404"));
+        assertEquals(List.of(), facade.getFindings("scan-404", USER_ID));
     }
 
     @Test
@@ -249,7 +254,7 @@ class HttpScanFacadeTest {
     void trailingSlashIsTolerated() {
         HttpScanFacade facade = new HttpScanFacade(baseUrl + "/");
 
-        ScanSummary summary = facade.getScanSummary("scan-007").orElseThrow();
+        ScanSummary summary = facade.getScanSummary("scan-007", USER_ID).orElseThrow();
 
         assertEquals("scan-007", summary.scanId());
         assertEquals("/api/contract/scans/scan-007/summary", lastPath);
@@ -267,13 +272,13 @@ class HttpScanFacadeTest {
                 deadUrl, Duration.ofMillis(500), Duration.ofMillis(1000));
 
         IllegalStateException summaryError = assertThrows(
-                IllegalStateException.class, () -> facade.getScanSummary("scan-007"));
+                IllegalStateException.class, () -> facade.getScanSummary("scan-007", USER_ID));
         assertTrue(summaryError.getMessage().contains("injoignable"),
                 "message: " + summaryError.getMessage());
         assertTrue(summaryError.getMessage().contains(deadUrl),
                 "message: " + summaryError.getMessage());
 
-        assertThrows(IllegalStateException.class, () -> facade.getFindings("scan-007"));
+        assertThrows(IllegalStateException.class, () -> facade.getFindings("scan-007", USER_ID));
     }
 
     @Test
@@ -281,7 +286,7 @@ class HttpScanFacadeTest {
     void scannerTokenHeaderIsSentWhenConfigured() {
         HttpScanFacade facade = new HttpScanFacade(baseUrl, "secret-d");
 
-        facade.getScanSummary("scan-007").orElseThrow();
+        facade.getScanSummary("scan-007", USER_ID).orElseThrow();
 
         assertEquals("secret-d", lastScannerToken,
                 "l'en-tete X-Scanner-Token doit porter le jeton configure");
@@ -292,7 +297,7 @@ class HttpScanFacadeTest {
     void noScannerTokenHeaderWhenBlank() {
         HttpScanFacade facade = new HttpScanFacade(baseUrl, "   ");
 
-        facade.getScanSummary("scan-007").orElseThrow();
+        facade.getScanSummary("scan-007", USER_ID).orElseThrow();
 
         assertNull(lastScannerToken, "un jeton vide ne doit pas etre envoye");
     }
@@ -303,7 +308,7 @@ class HttpScanFacadeTest {
         HttpScanFacade facade = new HttpScanFacade(baseUrl, "mauvais-jeton");
 
         IllegalStateException error = assertThrows(
-                IllegalStateException.class, () -> facade.getScanSummary("scan-401"));
+                IllegalStateException.class, () -> facade.getScanSummary("scan-401", USER_ID));
 
         assertTrue(error.getMessage().contains("HTTP 401"), "message: " + error.getMessage());
         assertTrue(error.getMessage().contains("X-Scanner-Token"),
@@ -317,7 +322,7 @@ class HttpScanFacadeTest {
     void listScansParsesCatalog() {
         HttpScanFacade facade = new HttpScanFacade(baseUrl);
 
-        List<ScanSummary> scans = facade.listScans();
+        List<ScanSummary> scans = facade.listScans(USER_ID);
 
         assertEquals(2, scans.size());
         ScanSummary first = scans.get(0);
@@ -336,7 +341,7 @@ class HttpScanFacadeTest {
         HttpScanFacade facade = new HttpScanFacade(baseUrl, "mauvais-jeton");
 
         IllegalStateException error = assertThrows(
-                IllegalStateException.class, facade::listScans);
+                IllegalStateException.class, () -> facade.listScans(USER_ID));
 
         assertTrue(error.getMessage().contains("catalogue"),
                 "message: " + error.getMessage());
@@ -355,9 +360,47 @@ class HttpScanFacadeTest {
                 "http://127.0.0.1:" + freePort + "/api",
                 Duration.ofMillis(500), Duration.ofMillis(1000));
 
-        IllegalStateException error = assertThrows(IllegalStateException.class, facade::listScans);
+        IllegalStateException error = assertThrows(
+                IllegalStateException.class, () -> facade.listScans(USER_ID));
 
         assertTrue(error.getMessage().contains("injoignable"),
                 "message: " + error.getMessage());
+    }
+
+    @Test
+    @DisplayName("X-User-Id envoye sur summary, findings et catalogue")
+    void userIdHeaderSentOnEveryRead() {
+        HttpScanFacade facade = new HttpScanFacade(baseUrl);
+
+        facade.getScanSummary("scan-007", USER_ID).orElseThrow();
+        assertEquals(USER_ID, lastUserId, "summary doit porter X-User-Id");
+
+        facade.getFindings("scan-007", USER_ID);
+        assertEquals(USER_ID, lastUserId, "findings doit porter X-User-Id");
+
+        facade.listScans(USER_ID);
+        assertEquals(USER_ID, lastUserId, "catalogue doit porter X-User-Id");
+    }
+
+    @Test
+    @DisplayName("sans utilisateur, X-User-Id n'est pas envoye (le module D repond 404)")
+    void userIdHeaderOmittedWhenBlank() {
+        HttpScanFacade facade = new HttpScanFacade(baseUrl);
+
+        facade.getScanSummary("scan-007", null).orElseThrow();
+        assertNull(lastUserId, "pas d'en-tete sans utilisateur");
+
+        facade.getFindings("scan-007", "   ");
+        assertNull(lastUserId, "pas d'en-tete pour un utilisateur vide");
+    }
+
+    @Test
+    @DisplayName("X-User-Id est utilise tel quel, sans reecriture de casse")
+    void userIdHeaderPreservesCase() {
+        HttpScanFacade facade = new HttpScanFacade(baseUrl);
+
+        facade.listScans("Alice@DevGuard");
+
+        assertEquals("Alice@DevGuard", lastUserId);
     }
 }

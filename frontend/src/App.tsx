@@ -1,4 +1,4 @@
-import { BrowserRouter, NavLink, Navigate, Route, Routes, useSearchParams } from 'react-router-dom'
+import { BrowserRouter, NavLink, Navigate, Route, Routes, useParams, useSearchParams } from 'react-router-dom'
 import AiAdvisorPage from './AiAdvisorPage'
 import ReportsListPage from './ReportsListPage'
 import { IconDoc, IconShield, IconTerminal } from './components/Icons'
@@ -16,6 +16,17 @@ function AnalyseRoute() {
   const scanId = (params.get('scanId') ?? '').trim()
   // key : un changement de scanId recrée la page (état propre, pas de rapport
   // de l'analyse précédente qui traîne).
+  return <AiAdvisorPage key={scanId} runId={scanId} autoLoad={scanId !== ''} />
+}
+
+/**
+ * Renvoi du module scan (Module D) : sa vignette de scan ouvre
+ * /analysis/{scanId}. Même page que /analyse, le scanId venant du chemin
+ * au lieu de la query string — c'est l'URL que le partenaire a choisie.
+ */
+function AnalysisRoute() {
+  const params = useParams()
+  const scanId = (params.scanId ?? '').trim()
   return <AiAdvisorPage key={scanId} runId={scanId} autoLoad={scanId !== ''} />
 }
 
@@ -70,6 +81,7 @@ export default function App() {
             <Route path="/" element={<Navigate to="/rapports" replace />} />
             <Route path="/rapports" element={<ReportsListPage />} />
             <Route path="/analyse" element={<AnalyseRoute />} />
+            <Route path="/analysis/:scanId" element={<AnalysisRoute />} />
             <Route path="*" element={<Navigate to="/rapports" replace />} />
           </Routes>
         </div>

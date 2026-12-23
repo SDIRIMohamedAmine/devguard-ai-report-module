@@ -15,7 +15,7 @@ import java.util.Optional;
 public class MockScanFacade implements ScanFacadePort {
 
     @Override
-    public Optional<ScanSummary> getScanSummary(String scanId) {
+    public Optional<ScanSummary> getScanSummary(String scanId, String userId) {
         return Optional.of(new ScanSummary(
                 scanId,
                 "nginx:1.24",
@@ -26,7 +26,7 @@ public class MockScanFacade implements ScanFacadePort {
     }
 
     @Override
-    public List<ScanSummary> listScans() {
+    public List<ScanSummary> listScans(String userId) {
         return List.of(
                 new ScanSummary("scan-001", "nginx:1.24", "Clair 4.7.4",
                         "2026-11-17T10:00:00Z", "TERMINATED"),
@@ -38,7 +38,7 @@ public class MockScanFacade implements ScanFacadePort {
     }
 
     @Override
-    public List<FindingDto> getFindings(String scanId) {
+    public List<FindingDto> getFindings(String scanId, String userId) {
         return List.of(
                 new FindingDto(
                         "CVE-2023-44487", "nginx", "1.24.0", "1.25.3", "HIGH",

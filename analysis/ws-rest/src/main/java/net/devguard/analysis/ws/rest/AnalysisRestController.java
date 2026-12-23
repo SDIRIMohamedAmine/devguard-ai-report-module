@@ -61,14 +61,16 @@ public class AnalysisRestController {
     }
 
     /**
-     * Catalogue des scans du module scan (sélecteur de l'interface).
+     * Catalogue des scans du module scan (sélecteur de l'interface), restreint
+     * aux scans de l'utilisateur connecté (le module scan filtre sur
+     * {@code X-User-Id}).
      * 200 avec la liste · 503 {error} si le module scan est injoignable ou
      * refuse le jeton (l'interface propose alors de réessayer).
      */
     @GetMapping("/scans")
-    public ResponseEntity<?> listScans() {
+    public ResponseEntity<?> listScans(HttpServletRequest request) {
         try {
-            return ResponseEntity.ok(analysisFacade.listScans());
+            return ResponseEntity.ok(analysisFacade.listScans(currentUser(request)));
         } catch (IllegalStateException e) {
             String message = e.getMessage() == null ? "Module scan injoignable" : e.getMessage();
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)

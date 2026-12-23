@@ -6,6 +6,7 @@ import net.devguard.analysis.service.api.ChatFacade;
 import net.devguard.analysis.service.api.dto.AnalysisStatusView;
 import net.devguard.analysis.service.api.dto.ChatRequest;
 import net.devguard.analysis.service.api.dto.ScanSummaryView;
+import net.devguard.analysis.ws.rest.security.JwtAuthFilter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -117,7 +118,7 @@ class AnalysisRestControllerTest {
     @Test
     @DisplayName("GET /api/scans renvoie le catalogue en JSON")
     void listScansReturnsCatalog() throws Exception {
-        when(analysisFacade.listScans()).thenReturn(List.of(
+        when(analysisFacade.listScans(null)).thenReturn(List.of(
                 new ScanSummaryView("scan-010", "alpine:3.20", "Trivy 0.76.2",
                         "2026-11-27T20:06:57Z", "TERMINATED")));
 
@@ -129,9 +130,21 @@ class AnalysisRestControllerTest {
     }
 
     @Test
+    @DisplayName("GET /api/scans : le sujet JWT est transmis au module scan")
+    void listScansForwardsCurrentUser() throws Exception {
+        when(analysisFacade.listScans("user-42")).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/scans")
+                        .requestAttr(JwtAuthFilter.USER_ATTRIBUTE, "user-42"))
+                .andExpect(status().isOk());
+
+        verify(analysisFacade).listScans("user-42");
+    }
+
+    @Test
     @DisplayName("GET /api/scans : module scan injoignable -> 503 avec l'erreur")
     void listScansUnavailableGives503() throws Exception {
-        when(analysisFacade.listScans())
+        when(analysisFacade.listScans(null))
                 .thenThrow(new IllegalStateException("Module scan injoignable (http://scan)"));
 
         mockMvc.perform(get("/api/scans"))

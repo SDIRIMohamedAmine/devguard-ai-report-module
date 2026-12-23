@@ -44,12 +44,21 @@ import java.util.Base64;
  * <p>Si aucune des deux proprietes n'est renseignee, l'API reste ouverte
  * (prototype, tests, CI) et un avertissement est loggue au demarrage. Les
  * preflights CORS et les chemins hors {@code /api} sont excludes, de meme que
- * les requetes sans jeton ne passent jamais au controleur.</p>
+ * {@link #SCAN_NOTIFICATION_PATH} (authentifie par {@code X-Scanner-Token}).
+ * Les requetes sans jeton ne passent jamais au controleur.</p>
  */
 public class JwtAuthFilter extends OncePerRequestFilter {
 
     /** Attribut de requete portant le sujet du jeton, lisible par les controleurs. */
     public static final String USER_ATTRIBUTE = "devguard.userId";
+
+    /**
+     * Notification de scan termine envoyee par le module scan (Module D) :
+     * ce service-to-service n'a pas de jeton utilisateur, il s'authentifie
+     * avec {@code X-Scanner-Token} gere par le controleur. Sans cette
+     * exemption, le filtre repondrait 401 avant meme l'entree dans la route.
+     */
+    public static final String SCAN_NOTIFICATION_PATH = "/api/analysis/scan-completed";
 
     private static final Logger log = LoggerFactory.getLogger(JwtAuthFilter.class);
 
@@ -110,7 +119,14 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             return true;
         }
         String uri = request.getRequestURI();
-        return uri == null || !uri.startsWith("/api");
+        if (uri == null) {
+            return true;
+        }
+        // Notification du module scan : authentification par X-Scanner-Token.
+        if (SCAN_NOTIFICATION_PATH.equals(uri)) {
+            return true;
+        }
+        return !uri.startsWith("/api");
     }
 
     @Override

@@ -6,6 +6,7 @@ import net.devguard.analysis.service.api.ChatFacade;
 import net.devguard.analysis.service.api.dto.AnalysisStatusView;
 import net.devguard.analysis.ws.rest.AnalysisRestController;
 import net.devguard.analysis.ws.rest.CorsConfig;
+import net.devguard.analysis.ws.rest.ScanNotificationController;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -143,6 +144,61 @@ class JwtAuthFilterTest {
         assertTrue(filter.shouldNotFilter(request("OPTIONS", "/api/analyses/" + KNOWN)));
         assertTrue(filter.shouldNotFilter(request("GET", "/actuator/health")));
         assertFalse(filter.shouldNotFilter(request("GET", "/api/analyses/" + KNOWN)));
+    }
+
+    @Test
+    @DisplayName("La notification du module scan contourne le filtre JWT")
+    void scanNotificationPathIsNotFiltered() {
+        assertTrue(filter.shouldNotFilter(
+                request("POST", JwtAuthFilter.SCAN_NOTIFICATION_PATH)));
+        // Toutes les autres routes /api restent protégées.
+        assertFalse(filter.shouldNotFilter(request("POST", "/api/analyses/" + KNOWN)));
+    }
+
+    @Test
+    @DisplayName("Notification de scan : le filtre laisse passer, X-Scanner-Token décide")
+    void scanNotificationIsAuthenticatedByScannerToken() throws Exception {
+        ScanNotificationController notification =
+                new ScanNotificationController(analysisFacade, "jeton-partage");
+        MockMvc withNotification = MockMvcBuilders.standaloneSetup(notification)
+                .addFilters(filter)
+                .build();
+
+        withNotification.perform(post(JwtAuthFilter.SCAN_NOTIFICATION_PATH)
+                        .header("X-Scanner-Token", "jeton-partage")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"scanId\":\"scan-007\",\"userId\":\"alice\"}"))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.scanId").value("scan-007"));
+
+        verify(analysisFacade).requestAnalysis("scan-007", "alice");
+
+        // Sans le jeton du module scan, c'est le contrôleur qui répond 401,
+        // pas le filtre JWT : la preuve que la route est bien atteinte.
+        withNotification.perform(post(JwtAuthFilter.SCAN_NOTIFICATION_PATH)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"scanId\":\"scan-007\",\"userId\":\"alice\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error")
+                        .value("Missing or invalid X-Scanner-Token header"));
+
+        verify(analysisFacade, times(1)).requestAnalysis(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("devguard.scan.token non configuré : tout est refusé (fail closed)")
+    void unconfiguredScannerTokenRejectsEverything() throws Exception {
+        ScanNotificationController notification =
+                new ScanNotificationController(analysisFacade, "  ");
+        MockMvc unconfigured = MockMvcBuilders.standaloneSetup(notification).build();
+
+        unconfigured.perform(post(JwtAuthFilter.SCAN_NOTIFICATION_PATH)
+                        .header("X-Scanner-Token", "n'importe-quel-jeton")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"scanId\":\"scan-007\",\"userId\":\"alice\"}"))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(analysisFacade);
     }
 
     @Test
