@@ -1,5 +1,7 @@
 package net.devguard.analysis.app.scan;
 
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import net.devguard.analysis.service.impl.ScanFacadePort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -69,6 +71,8 @@ public class HttpScanFacade implements ScanFacadePort {
     }
 
     @Override
+    @CircuitBreaker(name = "scanService")
+    @Retry(name = "scanService")
     public Optional<ScanSummary> getScanSummary(String scanId) {
         try {
             ScanSummary summary = restClient.get()
@@ -88,6 +92,8 @@ public class HttpScanFacade implements ScanFacadePort {
     }
 
     @Override
+    @CircuitBreaker(name = "scanService")
+    @Retry(name = "scanService")
     public List<FindingDto> getFindings(String scanId) {
         try {
             FindingDto[] findings = restClient.get()
@@ -107,6 +113,8 @@ public class HttpScanFacade implements ScanFacadePort {
     }
 
     @Override
+    @CircuitBreaker(name = "scanService")
+    @Retry(name = "scanService")
     public List<ScanSummary> listScans() {
         try {
             ScanSummary[] scans = restClient.get()

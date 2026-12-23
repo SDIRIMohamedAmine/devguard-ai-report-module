@@ -149,6 +149,9 @@ public class OpenPdfReportRenderer implements ReportRenderer {
 
     @Override
     public byte[] render(ReportContent content) {
+        // Cahier des charges 9 : contenu issu du scanner, du LLM ou de NVD
+        // traite comme non fiable -> nettoyage avant rendu.
+        content = sanitizeContent(content);
         try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             Document document = new Document(PageSize.A4, MARGIN_LR, MARGIN_LR, MARGIN_TOP, MARGIN_BOTTOM);
             PdfWriter writer = PdfWriter.getInstance(document, out);
@@ -813,6 +816,56 @@ public class OpenPdfReportRenderer implements ReportRenderer {
 
     private String nvl(String value) {
         return value != null && !value.isBlank() ? value : "N/A";
+    }
+
+    /* ------------------------------------------------------------------ */
+    /* Nettoyage du texte (cahier des charges 9 : contenu non fiable)       */
+    /* ------------------------------------------------------------------ */
+
+    private static ReportContent sanitizeContent(ReportContent c) {
+        return new ReportContent(
+                text(c.scanId()), text(c.image()), text(c.scannerVersion()), text(c.scanDate()),
+                text(c.generatedAt()), text(c.status()), text(c.errorMessage()),
+                c.vulnerabilities().stream().map(OpenPdfReportRenderer::sanitizeRow).toList(),
+                c.footerNotes().stream().map(OpenPdfReportRenderer::text).toList());
+    }
+
+    private static VulnerabilityRow sanitizeRow(VulnerabilityRow r) {
+        return new VulnerabilityRow(
+                text(r.cveId()), text(r.packageName()), text(r.installedVersion()),
+                text(r.fixedVersion()), text(r.severity()), text(r.scannerDescription()),
+                text(r.explanation()), text(r.impact()), text(r.recommendation()),
+                r.sources().stream().map(OpenPdfReportRenderer::text).toList(),
+                r.aiGenerated(), r.contextSufficient());
+    }
+
+    /**
+     * Retire ce qui peut fausser le rendu ou l'encodage du PDF : caractères
+     * de contrôle (NUL, ESC, 0x7F…) sauf tabulation et retour à la ligne,
+     * et substituts Unicode orphelins. Les caractères réservés du PDF
+     * eux-mêmes ({@code ( ) \ }) sont échappés par OpenPDF à l'écriture.
+     */
+    private static String text(String value) {
+        if (value == null || value.isEmpty()) {
+            return value;
+        }
+        StringBuilder out = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (Character.isHighSurrogate(c) && i + 1 < value.length()
+                    && Character.isLowSurrogate(value.charAt(i + 1))) {
+                out.append(c).append(value.charAt(++i));
+            } else if (Character.isSurrogate(c)) {
+                // substitut orphelin : ignoré
+            } else if (c == '\n' || c == '\t') {
+                out.append(c);
+            } else if (c < 0x20 || c == 0x7F) {
+                // caractère de contrôle : ignoré
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
     }
 
     private String prettifyInstant(String instant) {

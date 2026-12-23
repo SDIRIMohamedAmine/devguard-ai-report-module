@@ -18,6 +18,7 @@ import net.devguard.analysis.service.api.dto.ReportView;
 import net.devguard.analysis.service.api.dto.ScanSummaryView;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
@@ -64,40 +65,45 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
 
     @Override
     public AnalysisStatusView requestAnalysis(String scanId, String userId) {
-        // Idempotence : si déjà en cours ou terminé, ne rien faire
-        Optional<ReportEntity> existing = analysisRepository.findReportByScanId(scanId);
-        if (existing.isPresent()) {
-            ReportEntity report = existing.get();
-            if (!canAccess(report, userId)) {
-                // 404 plutot que 403 : on ne revele pas l'existence d'autrui
-                throw new IllegalArgumentException("Scan introuvable : " + scanId);
+        MDC.put("scanId", scanId);
+        try {
+            // Idempotence : si déjà en cours ou terminé, ne rien faire
+            Optional<ReportEntity> existing = analysisRepository.findReportByScanId(scanId);
+            if (existing.isPresent()) {
+                ReportEntity report = existing.get();
+                if (!canAccess(report, userId)) {
+                    // 404 plutot que 403 : on ne revele pas l'existence d'autrui
+                    throw new IllegalArgumentException("Scan introuvable : " + scanId);
+                }
+                if (report.getStatus() != AnalysisStatus.PENDING
+                        && report.getStatus() != AnalysisStatus.FAILED) {
+                    return toStatusView(report);
+                }
             }
-            if (report.getStatus() != AnalysisStatus.PENDING
-                    && report.getStatus() != AnalysisStatus.FAILED) {
-                return toStatusView(report);
-            }
+
+            // Créer/mettre à jour le rapport
+            ScanFacadePort.ScanSummary summary = scanFacade.getScanSummary(scanId)
+                    .orElseThrow(() -> new IllegalArgumentException("Scan introuvable : " + scanId));
+
+            ScanRef scanRef = new ScanRef(summary.image(),
+                    summary.scannerVersion(), summary.scanDate());
+
+            ReportEntity report = existing.orElseGet(() -> new ReportEntity(scanId, scanRef));
+            report.assignTo(userId);
+            report.markInProgress();
+            analysisRepository.saveReport(report);
+
+            // La vue est figee AVANT le lancement : processAnalysis muterait
+            // l'entite en arriere-plan et le statut rendu serait non deterministe.
+            AnalysisStatusView view = toStatusView(report);
+
+            // Traitement asynchrone
+            executor.submit(() -> processAnalysis(scanId));
+
+            return view;
+        } finally {
+            MDC.remove("scanId");
         }
-
-        // Créer/mettre à jour le rapport
-        ScanFacadePort.ScanSummary summary = scanFacade.getScanSummary(scanId)
-                .orElseThrow(() -> new IllegalArgumentException("Scan introuvable : " + scanId));
-
-        ScanRef scanRef = new ScanRef(summary.image(),
-                summary.scannerVersion(), summary.scanDate());
-
-        ReportEntity report = existing.orElseGet(() -> new ReportEntity(scanId, scanRef));
-        report.assignTo(userId);
-        report.markInProgress();
-        analysisRepository.saveReport(report);
-
-        // La vue est figee AVANT le lancement : processAnalysis muterait
-        // l'entite en arriere-plan et le statut rendu serait non deterministe.
-        AnalysisStatusView view = toStatusView(report);
-
-        // Traitement asynchrone
-        executor.submit(() -> processAnalysis(scanId));
-
-        return view;
     }
 
     @Override
@@ -111,6 +117,7 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
 
     // package-private pour les tests unitaires (appel synchrone)
     void processAnalysis(String scanId) {
+        MDC.put("scanId", scanId);
         try {
             // Lire les findings via la façade du module scan
             List<ScanFacadePort.FindingDto> findings = scanFacade.getFindings(scanId);
@@ -181,6 +188,8 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
                 analysisRepository.saveReport(report);
                 eventPublisher.publishAnalysisCompleted(scanId, "FAILED");
             });
+        } finally {
+            MDC.remove("scanId");
         }
     }
 
@@ -265,6 +274,7 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
     }
 
     private void generatePdf(String scanId) {
+        MDC.put("scanId", scanId);
         try {
             // Lecture systeme : le proprietaire est deja verifie a la demande
             ReportView view = analysisRepository.findReportByScanId(scanId)
@@ -302,6 +312,8 @@ public class AnalysisFacadeImpl implements AnalysisFacade {
                 report.markPdfFailed();
                 analysisRepository.saveReport(report);
             });
+        } finally {
+            MDC.remove("scanId");
         }
     }
 

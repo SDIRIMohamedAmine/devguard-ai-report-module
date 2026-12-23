@@ -1,5 +1,8 @@
 package net.devguard.analysis.service.impl;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import net.devguard.analysis.dal.api.CveContextSource;
 import net.devguard.analysis.dal.api.CveMetadataCache;
 import net.devguard.analysis.dal.api.KnowledgeIndex;
@@ -15,8 +18,10 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -28,19 +33,24 @@ public class RagOrchestrator {
 
     private static final Logger log = LoggerFactory.getLogger(RagOrchestrator.class);
 
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
     private final CveContextSource contextSource;
     private final CveMetadataCache metadataCache;
     private final KnowledgeIndex knowledgeIndex;
     private final LlmGateway llmGateway;
+    private final PromptLibrary prompts;
 
     public RagOrchestrator(CveContextSource contextSource,
                            CveMetadataCache metadataCache,
                            KnowledgeIndex knowledgeIndex,
-                           LlmGateway llmGateway) {
+                           LlmGateway llmGateway,
+                           PromptLibrary prompts) {
         this.contextSource = contextSource;
         this.metadataCache = metadataCache;
         this.knowledgeIndex = knowledgeIndex;
         this.llmGateway = llmGateway;
+        this.prompts = prompts;
     }
 
     /**
@@ -129,71 +139,72 @@ public class RagOrchestrator {
     }
 
     private String buildSystemPrompt() {
-        return """
-                Tu es un assistant de cybersécurité. Tu analyses des vulnérabilités détectées par un scanner.
-                Règles strictes :
-                - Ne détecte et n'invente JAMAIS de vulnérabilité.
-                - Base-toi UNIQUEMENT sur le finding et le contexte fourni.
-                - Si une information manque, dis-le explicitement.
-                - Formule l'impact prudemment, en t'appuyant sur les sources.
-                - Pour les recommandations, indique les versions corrigées quand elles sont fournies.
-                - Réponds STRICTEMENT au format JSON avec les clés : explanation, impact, recommendation, contextSufficient (boolean).
-                - contextSufficient vaut true si le finding et le contexte fournis suffisent pour rédiger l'analyse ; false uniquement s'il manque une information essentielle.
-                """;
+        return prompts.render("analysis-system", Map.of());
     }
 
     private String buildUserPrompt(FindingRef finding, CveContextSource.CveContext context,
                                    List<KnowledgeIndex.ScoredPassage> passages) {
+        return prompts.render("analysis-user", Map.of(
+                "finding", buildFindingBlock(finding),
+                "context", buildContextBlock(context),
+                "passages", buildPassagesBlock(passages)));
+    }
+
+    private String buildFindingBlock(FindingRef finding) {
         StringBuilder sb = new StringBuilder();
-        sb.append("Finding du scanner :\n");
-        sb.append("- CVE : ").append(finding.getCveId()).append('\n');
+        sb.append("- CVE : ").append(finding.getCveId());
         if (finding.getPackageName() != null) {
-            sb.append("- Paquet : ").append(finding.getPackageName()).append('\n');
+            sb.append("\n- Paquet : ").append(finding.getPackageName());
         }
         if (finding.getInstalledVersion() != null) {
-            sb.append("- Version installée : ").append(finding.getInstalledVersion()).append('\n');
+            sb.append("\n- Version installée : ").append(finding.getInstalledVersion());
         }
         if (finding.getFixedVersion() != null) {
-            sb.append("- Version corrigée : ").append(finding.getFixedVersion()).append('\n');
+            sb.append("\n- Version corrigée : ").append(finding.getFixedVersion());
         }
         if (finding.getScannerDescription() != null) {
-            sb.append("- Description : ").append(finding.getScannerDescription()).append('\n');
+            sb.append("\n- Description : ").append(finding.getScannerDescription());
         }
+        return sb.toString();
+    }
 
-        if (context != null) {
-            sb.append("\nContexte récupéré :\n");
-            if (context.description() != null) {
-                sb.append("- NVD : ").append(context.description()).append('\n');
-            }
-            if (context.cvssScore() != null) {
-                sb.append("- CVSS : ").append(context.cvssScore()).append('\n');
-            }
-        } else {
-            sb.append("\nContexte externe indisponible. Fonde-toi uniquement sur le finding.\n");
+    private String buildContextBlock(CveContextSource.CveContext context) {
+        if (context == null) {
+            return "Contexte externe indisponible. Fonde-toi uniquement sur le finding.";
         }
-
-        if (!passages.isEmpty()) {
-            sb.append("\nPassages pertinents (corpus CVE, recherche sémantique) :\n");
-            for (KnowledgeIndex.ScoredPassage p : passages) {
-                sb.append("- ").append(p.content()).append('\n');
-            }
+        StringBuilder sb = new StringBuilder("Contexte récupéré :");
+        if (context.description() != null) {
+            sb.append("\n- NVD : ").append(context.description());
         }
+        if (context.cvssScore() != null) {
+            sb.append("\n- CVSS : ").append(context.cvssScore());
+        }
+        return sb.toString();
+    }
 
+    private String buildPassagesBlock(List<KnowledgeIndex.ScoredPassage> passages) {
+        if (passages.isEmpty()) {
+            return "";
+        }
+        StringBuilder sb = new StringBuilder("Passages pertinents (corpus CVE, recherche sémantique) :");
+        for (KnowledgeIndex.ScoredPassage p : passages) {
+            sb.append("\n- ").append(p.content());
+        }
         return sb.toString();
     }
 
     private AnalysisResult parseAndValidate(String rawContent, FindingRef finding,
                                             CveContextSource.CveContext context,
                                             List<KnowledgeIndex.ScoredPassage> passages) {
-        // Parsing JSON simple (à remplacer par Jackson dans l'implémentation finale)
-        String explanation = extractJsonField(rawContent, "explanation");
-        String impact = extractJsonField(rawContent, "impact");
-        String recommendation = extractJsonField(rawContent, "recommendation");
-        // Tolère les espaces et la casse : "contextSufficient": true (LLM) vs ":true"
-        boolean contextSufficient = java.util.regex.Pattern.compile(
-                "\"context_?sufficient\"\\s*:\\s*\"?\\s*true",
-                java.util.regex.Pattern.CASE_INSENSITIVE)
-                .matcher(rawContent).find();
+        JsonNode root = parseJson(rawContent);
+        if (root == null) {
+            return AnalysisResult.failure(finding, "Sortie LLM illisible ou incomplète");
+        }
+
+        String explanation = textOrNull(root, "explanation");
+        String impact = textOrNull(root, "impact");
+        String recommendation = textOrNull(root, "recommendation");
+        boolean contextSufficient = isContextSufficient(root);
 
         if (explanation == null && impact == null && recommendation == null) {
             return AnalysisResult.failure(finding, "Sortie LLM illisible ou incomplète");
@@ -203,6 +214,81 @@ public class RagOrchestrator {
 
         return AnalysisResult.success(finding, explanation, impact, recommendation,
                 sources, contextSufficient, "spring-ai");
+    }
+
+    /**
+     * Lit la sortie du LLM comme du JSON. Certains modeles entourent la
+     * reponse de guillemets markdown (```json ... ```), ou prefixent l'objet
+     * d'un phrase d'introduction : on decoupe ce qui entoure l'objet avant
+     * de parser, puis on abandonne si ce qui reste n'est pas un objet.
+     */
+    private JsonNode parseJson(String rawContent) {
+        if (rawContent == null || rawContent.isBlank()) {
+            return null;
+        }
+        try {
+            JsonNode node = MAPPER.readTree(extractJsonObject(rawContent));
+            return node != null && node.isObject() ? node : null;
+        } catch (JsonProcessingException e) {
+            log.debug("Sortie LLM non JSON : {}", e.getOriginalMessage());
+            return null;
+        }
+    }
+
+    private static String extractJsonObject(String raw) {
+        String s = raw.trim();
+        if (s.startsWith("```")) {
+            int firstNl = s.indexOf('\n');
+            int lastFence = s.lastIndexOf("```");
+            if (firstNl > 0 && lastFence > firstNl) {
+                s = s.substring(firstNl + 1, lastFence).trim();
+            }
+        }
+        if (!s.startsWith("{")) {
+            int open = s.indexOf('{');
+            int close = s.lastIndexOf('}');
+            if (open >= 0 && close > open) {
+                s = s.substring(open, close + 1);
+            }
+        }
+        return s;
+    }
+
+    private static String textOrNull(JsonNode root, String field) {
+        JsonNode v = root.get(field);
+        return v == null || v.isNull() ? null : v.asText();
+    }
+
+    /** Tolere {@code contextSufficient}, {@code context_sufficient} et la casse. */
+    private static boolean isContextSufficient(JsonNode root) {
+        Iterator<Map.Entry<String, JsonNode>> fields = root.fields();
+        while (fields.hasNext()) {
+            Map.Entry<String, JsonNode> e = fields.next();
+            String key = e.getKey().replace("_", "").toLowerCase(Locale.ROOT);
+            if (key.equals("contextsufficient")) {
+                return asBoolean(e.getValue());
+            }
+        }
+        return false;
+    }
+
+    private static boolean asBoolean(JsonNode node) {
+        if (node == null || node.isNull()) {
+            return false;
+        }
+        if (node.isBoolean()) {
+            return node.asBoolean();
+        }
+        if (node.isTextual()) {
+            String t = node.asText().trim();
+            if ("true".equalsIgnoreCase(t)) {
+                return true;
+            }
+            if ("false".equalsIgnoreCase(t)) {
+                return false;
+            }
+        }
+        return node.isNumber() && node.asDouble() != 0;
     }
 
     private List<SourceCitation> buildCitations(CveContextSource.CveContext context,
@@ -245,20 +331,6 @@ public class RagOrchestrator {
                     ? description.substring(0, 240) : description);
         }
         return sb.toString();
-    }
-
-    private String extractJsonField(String json, String field) {
-        if (json == null) return null;
-        String key = "\"" + field + "\"";
-        int idx = json.indexOf(key);
-        if (idx < 0) return null;
-        int colon = json.indexOf(':', idx + key.length());
-        if (colon < 0) return null;
-        int start = json.indexOf('"', colon + 1);
-        if (start < 0) return null;
-        int end = json.indexOf('"', start + 1);
-        if (end < 0) return null;
-        return json.substring(start + 1, end);
     }
 
     /** Résultat d'analyse pour une vulnérabilité. */

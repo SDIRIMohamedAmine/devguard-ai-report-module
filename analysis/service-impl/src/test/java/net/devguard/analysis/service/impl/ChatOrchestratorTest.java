@@ -62,7 +62,8 @@ class ChatOrchestratorTest {
 
     @BeforeEach
     void setUp() {
-        orchestrator = new ChatOrchestrator(analysisRepository, knowledgeIndex, llmGateway);
+        orchestrator = new ChatOrchestrator(analysisRepository, knowledgeIndex, llmGateway,
+                new PromptLibrary(name -> Optional.empty()));
         tokens.clear();
         completion = null;
         streamError = null;

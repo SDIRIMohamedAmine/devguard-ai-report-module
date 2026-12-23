@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * Conversation avec l'assistant IA, ancrée dans le rapport d'analyse.
@@ -30,13 +31,16 @@ public class ChatOrchestrator implements ChatFacade {
     private final AnalysisRepository analysisRepository;
     private final KnowledgeIndex knowledgeIndex;
     private final LlmGateway llmGateway;
+    private final PromptLibrary prompts;
 
     public ChatOrchestrator(AnalysisRepository analysisRepository,
                             KnowledgeIndex knowledgeIndex,
-                            LlmGateway llmGateway) {
+                            LlmGateway llmGateway,
+                            PromptLibrary prompts) {
         this.analysisRepository = analysisRepository;
         this.knowledgeIndex = knowledgeIndex;
         this.llmGateway = llmGateway;
+        this.prompts = prompts;
     }
 
     @Override
@@ -126,56 +130,47 @@ public class ChatOrchestrator implements ChatFacade {
 
         String reportContext = ctx.toString();
 
-        return """
-                Tu es DevGuard, assistant de cybersécurité intégré à un rapport d'analyse de vulnérabilités Docker.
-
-                Tu réponds à l'utilisateur en t'appuyant UNIQUEMENT sur le rapport d'analyse ci-dessous et, quand c'est utile, sur les passages pertinents du corpus CVE fournis.
-
-                Règles strictes :
-                - Ne détecte et n'invente JAMAIS de vulnérabilité qui n'est pas dans le rapport.
-                - Si une information manque, dis-le explicitement plutôt que de la deviner.
-                - Cite les identifiants CVE exacts du rapport quand tu t'y réfères.
-                - Pour les corrections, donne les versions de correction seulement si elles figurent dans le rapport.
-                - Réponds en français, de façon concise et directe, adaptée à un utilisateur technique.
-                - Réponds en texte simple (pas de JSON). Le texte sera affiché tel quel dans une bulle de chat.
-
-                CONTEXTE DU RAPPORT
-                -------------------
-                """ + reportContext;
+        return prompts.render("chat-system", Map.of("reportContext", reportContext));
     }
 
     private String buildUserPrompt(ChatRequest request, String scanId) {
-        StringBuilder sb = new StringBuilder();
+        return prompts.render("chat-user", Map.of(
+                "history", buildHistoryBlock(request.history()),
+                "passages", buildPassagesBlock(request),
+                "scanId", scanId,
+                "question", request.message()));
+    }
 
-        List<ChatRequest.ChatTurn> history = request.history();
-        if (!history.isEmpty()) {
-            sb.append("Historique de la conversation :\n");
-            int start = Math.max(0, history.size() - MAX_HISTORY);
-            for (int i = start; i < history.size(); i++) {
-                ChatRequest.ChatTurn t = history.get(i);
-                String role = "assistant".equalsIgnoreCase(t.role()) ? "Assistant" : "Utilisateur";
-                sb.append(role).append(" : ").append(t.content()).append('\n');
-            }
-            sb.append('\n');
+    private String buildHistoryBlock(List<ChatRequest.ChatTurn> history) {
+        if (history.isEmpty()) {
+            return "";
         }
+        StringBuilder sb = new StringBuilder("Historique de la conversation :");
+        int start = Math.max(0, history.size() - MAX_HISTORY);
+        for (int i = start; i < history.size(); i++) {
+            ChatRequest.ChatTurn t = history.get(i);
+            String role = "assistant".equalsIgnoreCase(t.role()) ? "Assistant" : "Utilisateur";
+            sb.append('\n').append(role).append(" : ").append(t.content());
+        }
+        return sb.toString();
+    }
 
+    private String buildPassagesBlock(ChatRequest request) {
         // Recherche RAG sur la question de l'utilisateur
         try {
             List<KnowledgeIndex.ScoredPassage> passages =
                     knowledgeIndex.search(request.message(), MAX_PASSAGES);
-            if (!passages.isEmpty()) {
-                sb.append("Passages pertinents du corpus CVE :\n");
-                for (KnowledgeIndex.ScoredPassage p : passages) {
-                    sb.append("- ").append(p.content()).append('\n');
-                }
-                sb.append('\n');
+            if (passages.isEmpty()) {
+                return "";
             }
+            StringBuilder sb = new StringBuilder("Passages pertinents du corpus CVE :");
+            for (KnowledgeIndex.ScoredPassage p : passages) {
+                sb.append("\n- ").append(p.content());
+            }
+            return sb.toString();
         } catch (RuntimeException e) {
             log.debug("Recherche RAG indisponible pour le chat : {}", e.getMessage());
+            return "";
         }
-
-        sb.append("Question de l'utilisateur (scan ").append(scanId).append(") :\n");
-        sb.append(request.message());
-        return sb.toString();
     }
 }

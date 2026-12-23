@@ -3,6 +3,7 @@ package net.devguard.analysis.ws.messaging;
 import net.devguard.analysis.service.api.AnalysisFacade;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.stereotype.Component;
 
@@ -30,23 +31,29 @@ public class ScanCompletedConsumer {
             return;
         }
 
-        // Sans utilisateur, le rapport n'appartiendrait a personne : impossible
-        // de le restreindre ensuite. Le module scan doit inclure userId.
-        String userId = extractField(payload, "userId");
-        if (userId == null || userId.isBlank()) {
-            log.error("Evenement scan terminé sans userId pour scan {} : analyse ignoree. "
-                    + "Le module scan doit inclure userId dans le payload.", scanId);
-            return;
-        }
-
-        log.info("Événement scan terminé reçu pour scan {} (user {})", scanId, userId);
+        // Contexte de log : le motif Logback affiche [scanId=%X{scanId}]
+        MDC.put("scanId", scanId);
         try {
-            analysisFacade.requestAnalysis(scanId, userId);
-        } catch (Exception e) {
-            // L'idempotence de la façade gère les doublons ;
-            // en cas d'erreur, on logge — Kafka gérera la relance.
-            log.error("Erreur déclenchement analyse pour scan {}", scanId, e);
-            throw e;
+            // Sans utilisateur, le rapport n'appartiendrait a personne : impossible
+            // de le restreindre ensuite. Le module scan doit inclure userId.
+            String userId = extractField(payload, "userId");
+            if (userId == null || userId.isBlank()) {
+                log.error("Evenement scan terminé sans userId pour scan {} : analyse ignoree. "
+                        + "Le module scan doit inclure userId dans le payload.", scanId);
+                return;
+            }
+
+            log.info("Événement scan terminé reçu pour scan {} (user {})", scanId, userId);
+            try {
+                analysisFacade.requestAnalysis(scanId, userId);
+            } catch (Exception e) {
+                // L'idempotence de la façade gère les doublons ;
+                // en cas d'erreur, on logge — Kafka gérera la relance.
+                log.error("Erreur déclenchement analyse pour scan {}", scanId, e);
+                throw e;
+            }
+        } finally {
+            MDC.remove("scanId");
         }
     }
 

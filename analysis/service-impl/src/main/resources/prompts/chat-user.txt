@@ -1,0 +1,4 @@
+{{history}}
+{{passages}}
+Question de l'utilisateur (scan {{scanId}}) :
+{{question}}

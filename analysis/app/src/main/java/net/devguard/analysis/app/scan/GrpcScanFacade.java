@@ -1,5 +1,7 @@
 package net.devguard.analysis.app.scan;
 
+import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
+import io.github.resilience4j.retry.annotation.Retry;
 import net.devguard.analysis.service.grpc.cli.ScanFacadeGrpcClient;
 import net.devguard.analysis.service.impl.ScanFacadePort;
 import net.devguard.scan.v1.Finding;
@@ -44,11 +46,15 @@ public class GrpcScanFacade implements ScanFacadePort, AutoCloseable {
     }
 
     @Override
+    @CircuitBreaker(name = "scanService")
+    @Retry(name = "scanService")
     public Optional<ScanSummary> getScanSummary(String scanId) {
         return client.getScanSummary(scanId).map(GrpcScanFacade::toSummary);
     }
 
     @Override
+    @CircuitBreaker(name = "scanService")
+    @Retry(name = "scanService")
     public List<FindingDto> getFindings(String scanId) {
         return client.getFindings(scanId).stream()
                 .map(GrpcScanFacade::toFinding)

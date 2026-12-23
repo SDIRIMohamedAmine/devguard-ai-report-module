@@ -54,7 +54,8 @@ class RagOrchestratorTest {
 
     @BeforeEach
     void setUp() {
-        orchestrator = new RagOrchestrator(contextSource, metadataCache, knowledgeIndex, llmGateway);
+        orchestrator = new RagOrchestrator(contextSource, metadataCache, knowledgeIndex, llmGateway,
+                new PromptLibrary(name -> Optional.empty()));
     }
 
     // ── 3. Construction de prompt ──

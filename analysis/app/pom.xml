@@ -94,6 +94,16 @@
             <version>1.3.0</version>
             <scope>test</scope>
         </dependency>
+        <!-- Circuit breaker + retry sur l'appel distant a la facade du module
+             scan (cahier des charges section 7 et 8) -->
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-circuitbreaker</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.resilience4j</groupId>
+            <artifactId>resilience4j-retry</artifactId>
+        </dependency>
         <dependency>
             <groupId>io.grpc</groupId>
             <artifactId>grpc-inprocess</artifactId>
