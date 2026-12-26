@@ -47,7 +47,7 @@ class JwtAuthFilterTest {
     void setUp() {
         analysisFacade = mock(AnalysisFacade.class);
         AnalysisRestController controller =
-                new AnalysisRestController(analysisFacade, mock(ChatFacade.class), new ObjectMapper());
+                new AnalysisRestController(analysisFacade, mock(ChatFacade.class), new ObjectMapper(), "");
         filter = new JwtAuthFilter(SECRET, new ObjectMapper());
         mockMvc = MockMvcBuilders.standaloneSetup(controller).addFilters(filter).build();
     }
@@ -131,7 +131,7 @@ class JwtAuthFilterTest {
         assertFalse(disabled.isEnabled());
 
         MockMvc anonymous = MockMvcBuilders.standaloneSetup(
-                        new AnalysisRestController(analysisFacade, mock(ChatFacade.class), new ObjectMapper()))
+                        new AnalysisRestController(analysisFacade, mock(ChatFacade.class), new ObjectMapper(), ""))
                 .addFilters(disabled)
                 .build();
 
@@ -206,7 +206,7 @@ class JwtAuthFilterTest {
     void corsRunsBeforeAuth() throws Exception {
         knownScan();
         MockMvc withCors = MockMvcBuilders.standaloneSetup(
-                        new AnalysisRestController(analysisFacade, mock(ChatFacade.class), new ObjectMapper()))
+                        new AnalysisRestController(analysisFacade, mock(ChatFacade.class), new ObjectMapper(), ""))
                 .addFilters(corsFilter(), new JwtAuthFilter(SECRET, new ObjectMapper()))
                 .build();
 
@@ -222,7 +222,7 @@ class JwtAuthFilterTest {
     void unauthorizedResponseCarriesCorsHeaders() throws Exception {
         knownScan();
         MockMvc withCors = MockMvcBuilders.standaloneSetup(
-                        new AnalysisRestController(analysisFacade, mock(ChatFacade.class), new ObjectMapper()))
+                        new AnalysisRestController(analysisFacade, mock(ChatFacade.class), new ObjectMapper(), ""))
                 .addFilters(corsFilter(), new JwtAuthFilter(SECRET, new ObjectMapper()))
                 .build();
 

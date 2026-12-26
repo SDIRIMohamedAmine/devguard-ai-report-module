@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { streamChat, type ChatTurn } from '../api'
+import { getChatHistory, streamChat, type ChatTurn } from '../api'
 import { IconSpark } from './Icons'
 
 interface Props {
@@ -14,11 +14,31 @@ const SUGGESTIONS = [
 
 export default function ChatPanel({ scanId }: Props) {
   const [messages, setMessages] = useState<ChatTurn[]>([])
+  const [loading, setLoading] = useState(true)
   const [partial, setPartial] = useState('')
   const [input, setInput] = useState('')
   const [streaming, setStreaming] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const logRef = useRef<HTMLDivElement | null>(null)
+
+  // Restaure la conversation enregistrée pour ce rapport : c'est elle qui fait
+  // survivre l'échange au rechargement de la page. `scanId` change → on repart
+  // de la conversation du rapport demandé.
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    setMessages([])
+    getChatHistory(scanId)
+      .then((history) => {
+        if (!cancelled) setMessages(history)
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [scanId])
 
   useEffect(() => {
     const el = logRef.current
@@ -76,7 +96,7 @@ export default function ChatPanel({ scanId }: Props) {
       </header>
 
       <div className="chat-log" ref={logRef}>
-        {messages.length === 0 && !streaming && (
+        {messages.length === 0 && !streaming && !loading && (
           <div className="chat-empty">
             Posez une question sur cette analyse. L'assistant répond uniquement à partir du
             rapport et du corpus CVE.
@@ -107,7 +127,7 @@ export default function ChatPanel({ scanId }: Props) {
         )}
       </div>
 
-      {messages.length === 0 && !streaming && (
+      {messages.length === 0 && !streaming && !loading && (
         <div className="chat-suggestions">
           {SUGGESTIONS.map((s) => (
             <button

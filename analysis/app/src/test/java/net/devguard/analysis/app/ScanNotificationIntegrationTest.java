@@ -24,7 +24,9 @@ import static org.mockito.Mockito.after;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -198,5 +200,56 @@ class ScanNotificationIntegrationTest {
                 .publishAnalysisCompleted(eq(scanId), anyString());
         verify(eventPublisher, after(500).times(1))
                 .publishAnalysisCompleted(eq(scanId), anyString());
+    }
+
+    // --- CORS -------------------------------------------------------------------
+    // Le navigateur ouvert via l'IP Tailscale porte un Origin que le proxy Vite
+    // rejoue tel quel : Spring le juge different de Host: localhost:8080 et
+    // applique la liste blanche. Sans motif, chaque appel du reseau
+    // d'integration meurt en 403 "Invalid CORS request" avant tout traitement,
+    // alors que localhost passe. Les tests ci-dessous chargent la vraie
+    // devguard.cors.allowed-origins de application.properties.
+
+    @Test
+    @DisplayName("Preflight accepte depuis l'IP Tailscale du poste local")
+    void preflightAcceptedFromLocalTailscaleIp() throws Exception {
+        mockMvc.perform(options("/api/analyses/scan-010")
+                        .header("Origin", "http://100.103.179.38:5173")
+                        .header("Access-Control-Request-Method", "POST"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin",
+                        "http://100.103.179.38:5173"));
+    }
+
+    @Test
+    @DisplayName("Preflight accepte depuis une IP Tailscale de pair (shell Module A / D)")
+    void preflightAcceptedFromTailscalePeer() throws Exception {
+        mockMvc.perform(options("/api/analyses/scan-010")
+                        .header("Origin", "http://100.107.155.89:4200")
+                        .header("Access-Control-Request-Method", "POST"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin",
+                        "http://100.107.155.89:4200"));
+    }
+
+    @Test
+    @DisplayName("Preflight accepte depuis un hote Tailscale en HTTPS")
+    void preflightAcceptedFromTailscaleHttpsHost() throws Exception {
+        mockMvc.perform(options("/api/analyses/scan-010")
+                        .header("Origin", "https://desktop-m440lhf.tail2afad0.ts.net")
+                        .header("Access-Control-Request-Method", "POST"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin",
+                        "https://desktop-m440lhf.tail2afad0.ts.net"));
+    }
+
+    @Test
+    @DisplayName("Preflight refuse depuis une origine hors reseau d'integration")
+    void preflightRejectedFromForeignOrigin() throws Exception {
+        mockMvc.perform(options("/api/analyses/scan-010")
+                        .header("Origin", "http://evil.example")
+                        .header("Access-Control-Request-Method", "POST"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
     }
 }

@@ -184,6 +184,32 @@ export interface ChatHandlers {
 }
 
 /**
+ * Conversation déjà enregistrée côté serveur pour ce rapport.
+ * Restituée au chargement de la page : rafraîchir ne perd pas les échanges.
+ */
+export async function getChatHistory(scanId: string): Promise<ChatTurn[]> {
+  let res: Response
+  try {
+    res = await fetch(url(`/api/analyses/${encodeURIComponent(scanId)}/chat`), {
+      headers: authHeaders(),
+    })
+  } catch {
+    return []
+  }
+  if (res.status === 401) {
+    notifyUnauthorized()
+    return []
+  }
+  if (!res.ok) return []
+  try {
+    const data = (await res.json()) as { messages?: ChatTurn[] }
+    return Array.isArray(data.messages) ? data.messages : []
+  } catch {
+    return []
+  }
+}
+
+/**
  * Conversation en streaming SSE (POST, donc fetch + ReadableStream,
  * EventSource ne gère pas le POST).
  * Événements serveur : token {t} · done {} · error {message}

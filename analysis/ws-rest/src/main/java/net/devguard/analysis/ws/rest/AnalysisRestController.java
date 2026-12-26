@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import net.devguard.analysis.service.api.AnalysisFacade;
 import net.devguard.analysis.service.api.ChatFacade;
 import net.devguard.analysis.service.api.dto.AnalysisStatusView;
+import net.devguard.analysis.service.api.dto.ChatMessageView;
 import net.devguard.analysis.service.api.dto.ChatRequest;
 import net.devguard.analysis.service.api.dto.PdfDocumentView;
 import net.devguard.analysis.service.api.dto.PdfStatusView;
@@ -13,6 +14,9 @@ import net.devguard.analysis.service.api.dto.ReportSummaryView;
 import net.devguard.analysis.service.api.dto.ReportView;
 import net.devguard.analysis.service.api.dto.ScanSummaryView;
 import net.devguard.analysis.ws.rest.security.JwtAuthFilter;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -30,9 +34,19 @@ import java.util.concurrent.Executors;
 @RequestMapping("/api")
 public class AnalysisRestController {
 
+    private static final Logger log = LoggerFactory.getLogger(AnalysisRestController.class);
+
     private final AnalysisFacade analysisFacade;
     private final ChatFacade chatFacade;
     private final ObjectMapper objectMapper;
+    /**
+     * Utilisateur de repli utilise quand le controle d'acces JWT est desactive
+     * (developpement, tests, CI) : sans lui {@code X-User-Id} n'est jamais pose
+     * sur les lectures du module scan, qui repond alors 404 / liste vide.
+     * Vide par defaut : le comportement historique (aucun utilisateur) est
+     * preserve tant que la propriete n'est pas renseignee.
+     */
+    private final String devUserId;
     private final ExecutorService chatExecutor =
             Executors.newCachedThreadPool(r -> {
                 Thread t = new Thread(r, "chat-stream");
@@ -42,21 +56,34 @@ public class AnalysisRestController {
 
     public AnalysisRestController(AnalysisFacade analysisFacade,
                                   ChatFacade chatFacade,
-                                  ObjectMapper objectMapper) {
+                                  ObjectMapper objectMapper,
+                                  @Value("${devguard.security.dev-user-id:}") String devUserId) {
         this.analysisFacade = analysisFacade;
         this.chatFacade = chatFacade;
         this.objectMapper = objectMapper;
+        this.devUserId = devUserId == null ? "" : devUserId.trim();
+        if (this.devUserId.isEmpty()) {
+            log.info("[securite] repli d'identite devguard.security.dev-user-id non renseigne : "
+                    + "sans jeton aucune identite n'est connue, X-User-Id n'est pas envoye");
+        } else {
+            log.info("[securite] repli d'identite devguard.security.dev-user-id = {} "
+                    + "(jamais applique quand le controle JWT est actif)", this.devUserId);
+        }
     }
 
     @PostMapping("/analyses/{scanId}")
-    public ResponseEntity<AnalysisStatusView> requestAnalysis(@PathVariable String scanId,
-                                                              HttpServletRequest request) {
+    public ResponseEntity<?> requestAnalysis(@PathVariable String scanId,
+                                             HttpServletRequest request) {
         try {
             AnalysisStatusView status =
                     analysisFacade.requestAnalysis(scanId, currentUser(request));
             return ResponseEntity.status(HttpStatus.ACCEPTED).body(status);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.notFound().build();
+        } catch (IllegalStateException e) {
+            String message = e.getMessage() == null ? "Module scan injoignable" : e.getMessage();
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("error", message));
         }
     }
 
@@ -129,6 +156,21 @@ public class AnalysisRestController {
     }
 
     /**
+     * Conversation déjà enregistrée pour ce rapport, restituée au chargement
+     * de la page : rafraîchir ou changer de rapport puis revenir ne perd rien.
+     * Même contrôle d'accès que le POST → 404 si le rapport est introuvable
+     * ou appartient à un autre utilisateur.
+     */
+    @GetMapping("/analyses/{scanId}/chat")
+    public ResponseEntity<Map<String, List<ChatMessageView>>> chatHistory(
+            @PathVariable String scanId, HttpServletRequest httpRequest) {
+        if (analysisFacade.getStatus(scanId, currentUser(httpRequest)).isEmpty()) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(Map.of("messages", chatFacade.history(scanId)));
+    }
+
+    /**
      * Conversation avec l'assistant IA, en flux SSE (text/event-stream).
      * Événements : token {t}, done {}, error {message}.
      * La validation du scan est faite avant d'ouvrir le flux → 404 propre.
@@ -193,13 +235,23 @@ public class AnalysisRestController {
     }
 
     /**
-     * Claim {@code sub} pose par {@link JwtAuthFilter}, ou {@code null} quand
-     * l'authentification est desactivee — auquel cas la faade n'applique
-     * aucun controle d'acces (mode developpement).
+     * Claim {@code sub} pose par {@link JwtAuthFilter}, ou, a defaut,
+     * {@code devguard.security.dev-user-id} quand l'authentification est
+     * desactivee (mode developpement).
+     *
+     * <p>Le repli est necessaire car sans jeton aucun utilisateur n'est connu :
+     * la facade du module scan n'alors pose pas {@code X-User-Id} et le module
+     * scan repond 404 sur les lectures et une liste vide au catalogue. Quand le
+     * filtre JWT est actif, l'attribut existe toujours (toute requete sans
+     * jeton valide est refusee avant le controleur) et le repli ne s'applique
+     * donc jamais.</p>
      */
     private String currentUser(HttpServletRequest request) {
         Object attribute = request.getAttribute(JwtAuthFilter.USER_ATTRIBUTE);
-        return attribute == null ? null : attribute.toString();
+        if (attribute != null) {
+            return attribute.toString();
+        }
+        return devUserId.isEmpty() ? null : devUserId;
     }
 
     @PreDestroy

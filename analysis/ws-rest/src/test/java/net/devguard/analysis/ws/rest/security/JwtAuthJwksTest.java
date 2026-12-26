@@ -92,7 +92,7 @@ class JwtAuthJwksTest {
         analysisFacade = mock(AnalysisFacade.class);
         mockMvc = MockMvcBuilders.standaloneSetup(
                         new AnalysisRestController(
-                                analysisFacade, mock(ChatFacade.class), new ObjectMapper()))
+                                analysisFacade, mock(ChatFacade.class), new ObjectMapper(), ""))
                 .addFilters(new JwtAuthFilter("", jwksUrl, new ObjectMapper()))
                 .build();
     }
@@ -216,7 +216,7 @@ class JwtAuthJwksTest {
                 "", "http://127.0.0.1:1" + JWKS_PATH, new ObjectMapper());
         MockMvc closed = MockMvcBuilders.standaloneSetup(
                         new AnalysisRestController(
-                                analysisFacade, mock(ChatFacade.class), new ObjectMapper()))
+                                analysisFacade, mock(ChatFacade.class), new ObjectMapper(), ""))
                 .addFilters(offline)
                 .build();
 

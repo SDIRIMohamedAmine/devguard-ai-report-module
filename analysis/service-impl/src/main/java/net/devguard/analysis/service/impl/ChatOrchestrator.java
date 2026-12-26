@@ -3,9 +3,11 @@ package net.devguard.analysis.service.impl;
 import net.devguard.analysis.dal.api.AnalysisRepository;
 import net.devguard.analysis.dal.api.KnowledgeIndex;
 import net.devguard.analysis.dal.api.LlmGateway;
+import net.devguard.analysis.infra.entity.ChatMessageEntity;
 import net.devguard.analysis.infra.entity.ReportEntity;
 import net.devguard.analysis.infra.entity.VulnerabilityAnalysis;
 import net.devguard.analysis.service.api.ChatFacade;
+import net.devguard.analysis.service.api.dto.ChatMessageView;
 import net.devguard.analysis.service.api.dto.ChatRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -18,6 +20,9 @@ import java.util.Map;
  * Conversation avec l'assistant IA, ancrée dans le rapport d'analyse.
  * Le contexte du rapport + une recherche RAG fondent la réponse ;
  * le LLM est appelé en streaming et les jetons sont poussés au listener.
+ *
+ * <p>Chaque tour est enregistré dans {@code analysis_chat_message} : la
+ * conversation survit au rechargement de la page et au changement de rapport.</p>
  */
 @Service
 public class ChatOrchestrator implements ChatFacade {
@@ -54,30 +59,65 @@ public class ChatOrchestrator implements ChatFacade {
         List<VulnerabilityAnalysis> analyses =
                 analysisRepository.findAnalysesByScanId(scanId);
 
+        // La question est enregistrée avant l'appel au LLM : même si le flux
+        // échoue, la page restaurée montre ce qui a réellement été demandé.
+        persist(scanId, "user", request.message());
+
         String systemPrompt = buildSystemPrompt(report, analyses);
         String userPrompt = buildUserPrompt(request, scanId);
 
         log.info("Chat stream pour scan {} ({} vulnérabilités, {} tours)",
                 scanId, analyses.size(), request.history().size());
 
+        StringBuilder answer = new StringBuilder();
         llmGateway.stream(new LlmGateway.LlmRequest(systemPrompt, userPrompt, null),
                 new LlmGateway.TokenListener() {
                     @Override
                     public void onToken(String token) {
+                        if (token != null) {
+                            answer.append(token);
+                        }
                         listener.onToken(token);
                     }
 
                     @Override
                     public void onComplete(String model) {
                         log.info("Chat stream terminé pour {} via {}", scanId, model);
+                        persist(scanId, "assistant", answer.toString());
                         listener.onComplete();
                     }
 
                     @Override
                     public void onError(String message) {
+                        // Le texte déjà émis est conservé : l'interface l'affiche
+                        // aussi, la restauration doit donc le retrouver.
+                        persist(scanId, "assistant", answer.toString());
                         listener.onError(message);
                     }
                 });
+    }
+
+    @Override
+    public List<ChatMessageView> history(String scanId) {
+        return analysisRepository.findChatMessagesByScanId(scanId).stream()
+                .map(m -> new ChatMessageView(m.getRole(), m.getContent(), m.getCreatedAt()))
+                .toList();
+    }
+
+    /**
+     * Enregistre un tour. Une panne de persistance ne doit jamais casser le
+     * flux en cours : on logge et on continue.
+     */
+    private void persist(String scanId, String role, String content) {
+        if (content == null || content.isBlank()) {
+            return;
+        }
+        try {
+            analysisRepository.saveChatMessage(new ChatMessageEntity(scanId, role, content));
+        } catch (RuntimeException e) {
+            log.warn("Enregistrement du tour {} impossible pour {} : {}",
+                    role, scanId, e.getMessage());
+        }
     }
 
     private String buildSystemPrompt(ReportEntity report, List<VulnerabilityAnalysis> analyses) {

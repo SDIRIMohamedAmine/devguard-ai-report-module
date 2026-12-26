@@ -14,8 +14,17 @@ import java.util.List;
 
 /**
  * Autorise les origines front à appeler l'API.
- * Front React en dev (Vite : 5173) + shell Angular de Module A (origines configurables),
- * donc les IPs Tailscale du réseau d'intégration.
+ * Front React en dev (Vite : 5173) + shell Angular de Module A, tous deux
+ * joignables par IP Tailscale sur des ports variables.
+ *
+ * <p>Les valeurs sont traitées comme des motifs ({@link CorsConfiguration#setAllowedOriginPatterns}) :
+ * un {@code *} est un suffixe libre. Une origine exacte sans {@code *} reste acceptée à
+ * l'identique. C'est ce qui couvre le réseau d'intégration sans devoir mémoriser chaque
+ * IP et chaque port : {@code http://100.*} (plage Tailscale), {@code https://*.ts.net}
+ * (serve Tailscale), {@code http://localhost:*} (Vite, preview, tunnels).</p>
+ *
+ * <p>Attention : la propriété {@code devguard.cors.allowed-origins} est définie dans
+ * {@code application.properties} et l'emporte sur la valeur par défaut ci-dessous.</p>
  *
  * <p>C'est un {@link CorsFilter} et non un {@code WebMvcConfigurer} : le filtre
  * s'exécute avant {@link net.devguard.analysis.ws.rest.security.JwtAuthFilter},
@@ -28,7 +37,7 @@ public class CorsConfig {
     private final List<String> allowedOrigins;
 
     public CorsConfig(
-            @Value("${devguard.cors.allowed-origins:http://localhost:5173,http://127.0.0.1:5173}")
+            @Value("${devguard.cors.allowed-origins:http://localhost:*,http://127.0.0.1:*,http://100.*,https://*.ts.net}")
             String originsCsv) {
         this.allowedOrigins = Arrays.stream(originsCsv.split(","))
                 .map(String::trim)
@@ -39,7 +48,7 @@ public class CorsConfig {
     @Bean
     public FilterRegistrationBean<CorsFilter> corsFilterRegistration() {
         CorsConfiguration configuration = new CorsConfiguration();
-        configuration.setAllowedOrigins(allowedOrigins);
+        configuration.setAllowedOriginPatterns(allowedOrigins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         configuration.setAllowedHeaders(List.of("*"));
 

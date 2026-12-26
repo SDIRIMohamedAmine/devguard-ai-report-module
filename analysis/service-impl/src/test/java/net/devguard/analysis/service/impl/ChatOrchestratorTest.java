@@ -3,11 +3,13 @@ package net.devguard.analysis.service.impl;
 import net.devguard.analysis.dal.api.AnalysisRepository;
 import net.devguard.analysis.dal.api.KnowledgeIndex;
 import net.devguard.analysis.dal.api.LlmGateway;
+import net.devguard.analysis.infra.entity.ChatMessageEntity;
 import net.devguard.analysis.infra.entity.FindingRef;
 import net.devguard.analysis.infra.entity.ReportEntity;
 import net.devguard.analysis.infra.entity.ScanRef;
 import net.devguard.analysis.infra.entity.VulnerabilityAnalysis;
 import net.devguard.analysis.service.api.ChatFacade;
+import net.devguard.analysis.service.api.dto.ChatMessageView;
 import net.devguard.analysis.service.api.dto.ChatRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -203,5 +205,74 @@ class ChatOrchestratorTest {
         assertEquals("quota dépassé", streamError);
         assertNull(completion, "onComplete ne doit pas être appelé après une erreur");
         assertTrue(tokens.isEmpty());
+    }
+
+    @Test
+    @DisplayName("La question puis la réponse sont enregistrées pour survivre au rechargement")
+    void conversationIsPersisted() {
+        when(analysisRepository.findReportByScanId(SCAN_ID)).thenReturn(Optional.of(report()));
+        when(analysisRepository.findAnalysesByScanId(SCAN_ID)).thenReturn(List.of());
+        when(knowledgeIndex.search(anyString(), anyInt())).thenReturn(List.of());
+        stubLlmEmitting("Réponse ", "complète");
+
+        orchestrator.stream(SCAN_ID, new ChatRequest("ma question", List.of()), listener);
+
+        ArgumentCaptor<ChatMessageEntity> captor =
+                ArgumentCaptor.forClass(ChatMessageEntity.class);
+        verify(analysisRepository, times(2)).saveChatMessage(captor.capture());
+
+        ChatMessageEntity question = captor.getAllValues().get(0);
+        assertEquals(SCAN_ID, question.getScanId());
+        assertEquals("user", question.getRole());
+        assertEquals("ma question", question.getContent());
+
+        ChatMessageEntity reponse = captor.getAllValues().get(1);
+        assertEquals(SCAN_ID, reponse.getScanId());
+        assertEquals("assistant", reponse.getRole());
+        assertEquals("Réponse complète", reponse.getContent());
+    }
+
+    @Test
+    @DisplayName("history restitue les tours enregistrés dans l'ordre")
+    void historyReturnsStoredTurns() {
+        when(analysisRepository.findChatMessagesByScanId(SCAN_ID)).thenReturn(List.of(
+                new ChatMessageEntity(SCAN_ID, "user", "q1"),
+                new ChatMessageEntity(SCAN_ID, "assistant", "r1")));
+
+        List<ChatMessageView> history = orchestrator.history(SCAN_ID);
+
+        assertEquals(2, history.size());
+        assertEquals("user", history.get(0).role());
+        assertEquals("q1", history.get(0).content());
+        assertEquals("assistant", history.get(1).role());
+        assertEquals("r1", history.get(1).content());
+    }
+
+    @Test
+    @DisplayName("Une panne d'enregistrement ne casse pas le flux en cours")
+    void persistenceFailureDoesNotBreakStream() {
+        when(analysisRepository.findReportByScanId(SCAN_ID)).thenReturn(Optional.of(report()));
+        when(analysisRepository.findAnalysesByScanId(SCAN_ID)).thenReturn(List.of());
+        when(knowledgeIndex.search(anyString(), anyInt())).thenReturn(List.of());
+        when(analysisRepository.saveChatMessage(any()))
+                .thenThrow(new RuntimeException("disque plein"));
+        stubLlmEmitting("ok");
+
+        orchestrator.stream(SCAN_ID, new ChatRequest("q", List.of()), listener);
+
+        assertEquals("done", completion, "le flux doit se terminer normalement");
+        assertNull(streamError);
+        assertEquals(List.of("ok"), tokens);
+    }
+
+    @Test
+    @DisplayName("Scan inconnu → aucune question enregistrée")
+    void unknownScanPersistsNothing() {
+        when(analysisRepository.findReportByScanId(SCAN_ID)).thenReturn(Optional.empty());
+
+        assertThrows(IllegalArgumentException.class,
+                () -> orchestrator.stream(SCAN_ID, new ChatRequest("q", List.of()), listener));
+
+        verify(analysisRepository, never()).saveChatMessage(any());
     }
 }
